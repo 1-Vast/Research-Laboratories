@@ -3,7 +3,7 @@
 面向高校科研实验室的前后端分离协同管理系统：科研项目立项与结项、任务分派与验收、周报汇报、资源预约、成果与知识管理，以及基于授权数据的 AI 辅助科研服务。
 
 - 技术栈：**Vue 3 + TypeScript / Spring Boot 3.4 / Spring Security + JWT / PostgreSQL（本地 H2）**
-- 当前进度：**第二阶段（科研业务闭环）已完成**——项目立项/结项、任务分派/交付/验收、周报三条工作流前后端打通，`mvn verify` 258 个用例全绿、行覆盖率 92.8%，真实 HTTP 端到端冒烟 72 项断言全通过
+- 当前进度：**第二、三阶段推进中**——项目立项/结项、任务分派/交付/验收、周报三条工作流前后端打通；实验室资源登记与预约（含并发双批准防护）已完成后端与测试，`mvn verify` 294 个用例全绿、行覆盖率 92.9%，真实 HTTP 端到端冒烟 72 项断言全通过
 - 设计文档索引：[初步设计总览](docs/design/00-初步设计总览.md) · [架构设计](docs/design/01-架构设计.md) · [数据库设计](docs/design/02-数据库设计.md) · [权限设计](docs/design/03-权限设计.md) · [接口设计](docs/design/04-接口设计.md) · [实施计划](docs/design/05-实施计划.md)
 - 演示与验证：[演示脚本](docs/演示脚本.md)（8 分钟走完全链路，含越权负例与讲解要点） · [测试说明](docs/testing.md)
 - 进展记录：[log/](log/README.md)（按日期归档的开发日志与里程碑状态）
@@ -161,8 +161,8 @@ sequenceDiagram
 ## 6. 数据库设计
 
 - ER 图（Mermaid）与完整表字典：[`docs/design/02-数据库设计.md`](docs/design/02-数据库设计.md)
-- 迁移脚本：`V1__schema.sql`（身份与授权 10 张表）、`V2__seed_data.sql`（种子数据）、`V3__research_core.sql`（科研业务 7 张表），Flyway 按版本号顺序执行
-- 共 **17 张表**，课程要求 ≥8
+- 迁移脚本：`V1__schema.sql`（身份与授权 10 张表）、`V2__seed_data.sql`（种子数据）、`V3__research_core.sql`（科研业务 7 张表）、`V4__resource_booking.sql`（资源与预约 2 张表 + 权限补齐），Flyway 按版本号顺序执行
+- 共 **19 张表**，课程要求 ≥8
 
 **身份与授权（10 张）**
 
@@ -193,6 +193,15 @@ sequenceDiagram
 
 两处唯一约束是**业务规则的数据库兜底**，不是可选装饰：`uq_reports_week` 保证同一人在同一项目同一周只有一份周报（周起始已在服务层归一到周一，否则 `2026-11-25` 与 `2026-11-23` 会被当成两周）；`uq_task_submissions_no` 保证快照编号不重，退回重提必然产生新编号。
 
+**资源与预约（2 张，V4）**
+
+| 表 | 用途 | 关键约束 |
+| --- | --- | --- |
+| `lab_resources` | 实验室资源（工作站 / GPU / 服务器 / 设备）、启停、`version` | `uq_lab_resources_name (lab_id, name)`；`ck_lab_resources_category` 限定 4 类 |
+| `resource_bookings` | 资源预约：申请人、半开区间 `[start_at, end_at)`、状态、审批人 | `ck_resource_bookings_window (end_at > start_at)`；驳回必须有理由；状态 4 值 |
+
+**为什么冲突不做成数据库唯一约束**：H2 不支持 PostgreSQL 的排他约束（`EXCLUDE USING gist (resource_id WITH =, tstzrange(...) WITH &&)`），两套库只保留可移植子集。因此冲突判定放在「事务内 `SELECT ... FOR UPDATE` 锁资源行 → 查询已批准重叠区间」上，由 `BookingConcurrencyTest` 用两个真实线程并发审批来证明只有一个成功；只靠 SQL 查重而不加锁，并发下会出现同一时段两条 APPROVED。
+
 ## 7. 功能清单
 
 ### 7.1 已实现
@@ -216,6 +225,14 @@ sequenceDiagram
 | 任务 | 项目内建任务并分派、编辑、删除（仅 `TODO` 可删）、受派人开始、提交交付、验收通过/退回、取消（必须填理由）、交付快照历史查询、「我的任务」聚合 |
 | 周报 | 新建草稿、编辑、删除（仅草稿可删）、提交、审核通过/退回、关联本项目任务、同周唯一 |
 
+**资源与预约（第三阶段）**
+
+| 模块 | 功能 |
+| --- | --- |
+| 资源目录 | PI 登记/修改/启停本实验室资源；按实验室作用域浏览（看不到别的实验室）；同实验室资源名唯一；版本号乐观锁 |
+| 资源预约 | 科研人员申请时段（左闭右开）、本人取消（待审批/已批准均可，取消即释放时段）、PI 审批/驳回（驳回必须填理由，不能自审）、重叠时段审批返回 409；列表按「本人预约 + 本人 PI 实验室」收敛 |
+| 并发一致性 | 审批与取消都先锁资源行再判定区间，同一资源的并发审批串行化；两个真实线程并发批准重叠时段只有一个成功（`BookingConcurrencyTest`） |
+
 **三条状态机（领域层强制，非法迁移一律 409 `INVALID_STATE_TRANSITION`）**
 
 ```text
@@ -232,16 +249,20 @@ sequenceDiagram
 周报  DRAFT ──submit──> SUBMITTED ──approve──> APPROVED
          ↑                   │
          └──update───────────┘（退回后回到 DRAFT，可改再提；提交后正文只读）
+
+预约  PENDING ──approve──> APPROVED ──cancel──> CANCELED
+        │                      │
+        └──reject──> REJECTED  └──cancel──> CANCELED（取消即释放时段）
 ```
 
 ### 7.2 已知未完成（如实列出）
 
-- 资源预约、成果附件、知识库、通知、AI 周报草稿属第三阶段，**当前仓库尚未实现**；对应权限码已在库中预留，但接口未建；
-- 前端共 10 个页面（登录、注册、工作台、用户管理、角色权限、审计日志、项目列表、项目详情、任务、周报），**尚未做浏览器自动化 E2E**，本轮验证方式是构建 + 真实 HTTP 脚本；
-- 未做 Docker Compose、Redis / MinIO / WebSocket（第三阶段）；
-- 登录限流为进程内固定窗口（重启清零、多实例不共享），第三阶段换 Redis 计数；
-- 并发控制用乐观锁（`version` 字段），高并发下的重试策略未实现，冲突直接返回 409 由前端提示刷新；
-- 审计覆盖身份、授权与科研业务主操作（立项/审批/结项/任务流转/周报审核），资源与成果类操作待第三阶段补齐。
+- 成果附件、知识库、通知、AI 周报草稿属第三阶段剩余部分，**当前仓库尚未实现**；对应权限码已在库中预留，但接口未建；
+- 前端共 10 个页面（登录、注册、工作台、用户管理、角色权限、审计日志、项目列表、项目详情、任务、周报），**资源与预约页面尚未接入**（接口与测试已就绪），**尚未做浏览器自动化 E2E**，本轮验证方式是构建 + 真实 HTTP 脚本；
+- 未做 Docker Compose、Redis / MinIO / WebSocket（第三阶段后续）；
+- 登录限流为进程内固定窗口（重启清零、多实例不共享），后续换 Redis 计数；
+- 业务状态迁移用乐观锁（`version` 字段），高并发下的重试策略未实现，冲突直接返回 409 由前端提示刷新；资源预约的时段冲突除此之外还加了资源行悲观锁；
+- 审计覆盖身份、授权、科研业务主操作与资源/预约操作，成果与知识类操作待补齐。
 
 ## 8. 接口文档
 
@@ -251,7 +272,7 @@ sequenceDiagram
 - OpenAPI JSON：`http://localhost:8080/v3/api-docs`
 - 接口清单与错误码：[`docs/design/04-接口设计.md`](docs/design/04-接口设计.md)
 
-主要接口（共 **57 个**，完整字段见 Swagger）：
+主要接口（共 **67 个**，完整字段见 Swagger）：
 
 **认证与自助（6）**
 
@@ -323,6 +344,20 @@ sequenceDiagram
 | GET / PUT / DELETE | `/api/v1/reports/{id}` | `report:read` / `report:update` / `report:delete` |
 | POST | `/api/v1/reports/{id}/submit` | `report:submit` |
 | POST | `/api/v1/reports/{id}/review` | `report:review`（不得审核自己的周报） |
+
+**资源与预约（10，第三阶段）**
+
+| 方法 | 路径 | 权限 |
+| --- | --- | --- |
+| GET | `/api/v1/resources`（`labId`、`enabled`、`keyword`、`sort`、`page`、`size`） | `resource:read`（按本人所属实验室收敛） |
+| POST | `/api/v1/resources` | `resource:manage`（仅该实验室 PI） |
+| GET / PUT | `/api/v1/resources/{id}` | `resource:read` / `resource:manage` |
+| PATCH | `/api/v1/resources/{id}/enabled` | `resource:manage` |
+| GET | `/api/v1/bookings`（`resourceId`、`labId`、`status`、`from`、`to`、`sort`、`page`、`size`） | `booking:read`（本人预约 + 本人 PI 实验室） |
+| POST | `/api/v1/bookings` | `booking:create`（本实验室成员） |
+| GET | `/api/v1/bookings/{id}` | `booking:read`（申请人或该实验室 PI） |
+| POST | `/api/v1/bookings/{id}/review` | `booking:review`（PI，且不能自审） |
+| POST | `/api/v1/bookings/{id}/cancel` | `booking:cancel`（仅申请人本人） |
 
 统一返回：`{code, message, data, traceId}`；分页：`{items, total, page, size}`；排序：`sort=field[,asc|desc]`（白名单字段，非法值 400）；登录失败过多或频繁请求返回 429；状态机非法迁移与乐观锁冲突均为 409，用 `code` 区分（`INVALID_STATE_TRANSITION` / `VERSION_CONFLICT`）。
 
@@ -413,9 +448,9 @@ python scripts/e2e_smoke.py                                             # 终端
 
 ### 11.2 结果（实测）
 
-- **258 个用例，全部通过**：MockMvc 接口级 93 个、领域/服务/工具单元 159 个、**真实 PostgreSQL 集成 6 个**
+- **294 个用例，全部通过**：MockMvc 接口级 109 个、领域/服务/工具单元 178 个、**真实 PostgreSQL 集成 6 个**、资源预约并发 1 个
 - **真实 PostgreSQL 16 集成测试**：测试启动临时实例，执行与生产完全相同的 Flyway 脚本，验证建表、唯一约束、会话吊销、动态权限与审计
-- **整体行覆盖率 92.8%**（2154/2321 行）；JaCoCo 门禁整体 ≥85% 已在 CI 中强制
+- **整体行覆盖率 92.9%**（2520/2713 行）；JaCoCo 门禁整体 ≥85% 已在 CI 中强制
 - **端到端冒烟 72 项断言全通过**：五账号真实登录、项目/任务/周报三条工作流走完、交付快照不覆盖历史、周报列表回显关联任务、审批轨迹 2 条、审计动作齐全
 - 覆盖必测场景：注册重名、弱密码、登录成功/失败（统一提示）、**退出后旧令牌 401**、无权限 403、账号禁用、刷新令牌重放、**动态权限生效**、最后一个管理员保护、内置角色/被引用角色删除、**登录限流 429**、**来源校验**、**越权与失败登录审计留痕**、排序与分页边界；**业务侧**：草稿态建任务、过期版本 409、非成员读详情 403、负责人自批 403、非受派人开始任务 403、退回后重提快照历史、同周重复周报 409、提交后正文只读、存在未完成任务不允许结项
 - CI：GitHub Actions 每次推送执行 `mvnw verify` + 前端构建，[最近一次运行](https://github.com/1-Vast/Research-Laboratories/actions/workflows/ci.yml) 成功
@@ -432,7 +467,7 @@ python scripts/e2e_smoke.py                                             # 终端
 | --- | --- | --- |
 | 架构升级（DDD）+2 | **已具备** | 两个业务模块均按 `interfaces → application → domain ← infrastructure` 分层；领域层零 Spring 依赖（`Project`/`Task`/`Report` 为纯 POJO，可脱离容器单测）；跨模块只读访问通过端口（`LabScopeRepository`、`UserDirectory`）而非直接依赖对方实体 |
 | 安全增强 +1 | **已实现，申请** | ① 刷新令牌一次性轮换 + 重放检测吊销；② 登录失败限流 5 次/10 分钟 → 429；③ Cookie 接口来源校验；④ 退出登录服务端吊销会话，旧令牌立即 401；⑤ JWT 不携带权限，每次请求重载，改权限即时生效；⑥ **三层授权**（角色能力 + 实验室作用域 + 项目成员归属），任务/周报接口按 id 反查归属，防水平越权；⑦ 自审拦截（负责人不能批自己的项目、不能验收自己提交的任务、不能审核自己的周报）；⑧ 审计脱敏且按作用域收敛（PI 只看与自己相关的记录） |
-| 自动化测试进阶 +1 | **部分申请** | 258 个用例 + 92.8% 行覆盖率门禁 + 真实 PostgreSQL 集成 + 72 项真实 HTTP 端到端断言；**未做 Playwright 浏览器 E2E**，此项按半档申报 |
+| 自动化测试进阶 +1 | **部分申请** | 294 个用例 + 92.9% 行覆盖率门禁 + 真实 PostgreSQL 集成 + 72 项真实 HTTP 端到端断言；**未做 Playwright 浏览器 E2E**，此项按半档申报 |
 | WebSocket 实时通知 +2 | 未开始 | 第三阶段：STOMP + 认证 + outbox 幂等，双窗口演示 |
 | 外部系统（MinIO/SMTP）+1.5 | 未开始 | 第三阶段：附件私有桶、授权下载、邮件提醒 |
 | AI 集成 +1 | 未开始 | 第三阶段：后端适配器 + 授权数据 + 来源校验 |
@@ -477,7 +512,7 @@ python scripts/e2e_smoke.py                                             # 终端
 ├── backend/                 Spring Boot 后端（DDD 模块化单体）
 │   ├── src/main/java/com/labflow/{shared,identity,research}
 │   ├── src/main/resources/{application*.yml, db/migration/*.sql}
-│   └── src/test/java/com/labflow/**          258 个用例
+│   └── src/test/java/com/labflow/**          294 个用例
 ├── frontend/                Vue 3 + TypeScript 前端（10 个页面）
 │   └── src/{api,views,components,router,stores,utils}
 ├── docs/

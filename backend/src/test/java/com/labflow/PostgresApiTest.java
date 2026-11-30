@@ -82,14 +82,14 @@ class PostgresApiTest {
     }
 
     @Test
-    @DisplayName("Flyway 在 PostgreSQL 上建出 17 张表与完整种子数据")
+    @DisplayName("Flyway 在 PostgreSQL 上建出 19 张表与完整种子数据")
     void flywayMigratesSchemaOnPostgres() {
         Integer tables = jdbcTemplate.queryForObject("""
                 select count(*) from information_schema.tables
                 where table_schema = 'public' and table_type = 'BASE TABLE'
                   and table_name <> 'flyway_schema_history'
                 """, Integer.class);
-        assertThat(tables).isEqualTo(17);
+        assertThat(tables).isEqualTo(19);
 
         assertThat(count("roles")).isEqualTo(4);
         assertThat(count("permissions")).isEqualTo(49);
@@ -106,6 +106,19 @@ class PostgresApiTest {
                 "tasks", "task_submissions", "reports", "report_tasks")) {
             assertThat(count(table)).isZero();
         }
+
+        // 第三阶段：预约表为空，资源表有 1 条种子数据（演示用逻辑工作站）
+        assertThat(count("resource_bookings")).isZero();
+        assertThat(count("lab_resources")).isEqualTo(1);
+
+        // 补授的 resource:read 必须对两个业务角色真实生效（动态权限来自数据库，不是硬编码）
+        Integer granted = jdbcTemplate.queryForObject("""
+                select count(*) from role_permissions rp
+                join roles r on r.id = rp.role_id
+                join permissions p on p.id = rp.permission_id
+                where p.code = 'resource:read' and r.code in ('PI', 'PROJECT_LEADER', 'RESEARCHER')
+                """, Integer.class);
+        assertThat(granted).isEqualTo(3);
     }
 
     @Test

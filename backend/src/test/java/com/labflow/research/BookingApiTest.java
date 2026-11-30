@@ -1,0 +1,258 @@
+package com.labflow.research;
+
+import com.jayway.jsonpath.JsonPath;
+import com.labflow.support.ApiTestSupport;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.web.servlet.MvcResult;
+
+import java.util.HashMap;
+import java.util.Map;
+import java.util.UUID;
+
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+/**
+ * 资源预约接口测试：真实过滤器链 + 真实数据库。
+ *
+ * <p>核心不是「能约上」，而是这些边界：相邻时段可以连排、重叠必须 409、
+ * 取消后时段立刻释放、跨实验室 PI 不能审批别家的预约。</p>
+ */
+class BookingApiTest extends ApiTestSupport {
+
+    private static final String PI = "pi_demo";
+    private static final String RESEARCHER_A = "researcher_a";
+    private static final String RESEARCHER_B = "researcher_b";
+
+    @Autowired
+    private JdbcTemplate jdbc;
+
+    private long labId(String code) {
+        return jdbc.queryForObject("select id from labs where code = ?", Long.class, code);
+    }
+
+    private long userId(String username) {
+        return jdbc.queryForObject("select id from users where username = ?", Long.class, username);
+    }
+
+    private String uniqueName(String prefix) {
+        return prefix + "-" + UUID.randomUUID().toString().substring(0, 8);
+    }
+
+    /** 直接建资源，避免每个用例都先走一遍登记接口（登记已由 ResourceApiTest 覆盖）。 */
+    private long newResource(long labId, String name) {
+        jdbc.update("insert into lab_resources (lab_id, name, category, description, enabled, version, created_by,"
+                        + " created_at, updated_at) values (?, ?, 'WORKSTATION', '测试资源', TRUE, 0, ?,"
+                        + " CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)",
+                labId, name, userId(PI));
+        return jdbc.queryForObject("select id from lab_resources where lab_id = ? and name = ?",
+                Long.class, labId, name);
+    }
+
+    private Map<String, Object> bookingBody(long resourceId, String startAt, String endAt) {
+        Map<String, Object> body = new HashMap<>();
+        body.put("resourceId", resourceId);
+        body.put("startAt", startAt);
+        body.put("endAt", endAt);
+        body.put("purpose", "验证预约时段冲突");
+        return body;
+    }
+
+    private long book(String token, long resourceId, String startAt, String endAt) throws Exception {
+        MvcResult result = mockMvc.perform(post("/api/v1/bookings")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(bookingBody(resourceId, startAt, endAt))))
+                .andExpect(status().isCreated())
+                .andReturn();
+        Number id = JsonPath.read(result.getResponse().getContentAsString(), "$.data.id");
+        return id.longValue();
+    }
+
+    private void approve(String token, long id, String decision, String reason, int version) throws Exception {
+        Map<String, Object> body = new HashMap<>();
+        body.put("decision", decision);
+        body.put("reason", reason);
+        body.put("version", version);
+        mockMvc.perform(post("/api/v1/bookings/" + id + "/review")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(body)))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    @DisplayName("科研人员发起预约：待审批，继承资源实验室")
+    void researcherCreatesPendingBooking() throws Exception {
+        long resource = newResource(labId("LAB-A"), uniqueName("预约资源"));
+        String token = login(RESEARCHER_A, DEMO_PASSWORD);
+        mockMvc.perform(post("/api/v1/bookings")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(bookingBody(resource, "2027-04-01T09:00:00Z", "2027-04-01T11:00:00Z"))))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.status").value("PENDING"))
+                .andExpect(jsonPath("$.data.applicantId").value(userId(RESEARCHER_A)))
+                .andExpect(jsonPath("$.data.labId").value(labId("LAB-A")))
+                .andExpect(jsonPath("$.data.version").value(0));
+    }
+
+    @Test
+    @DisplayName("PI 审批通过：记录审批人，状态变为已批准")
+    void piApprovesBooking() throws Exception {
+        long resource = newResource(labId("LAB-A"), uniqueName("审批资源"));
+        String researcher = login(RESEARCHER_A, DEMO_PASSWORD);
+        long booking = book(researcher, resource, "2027-04-02T09:00:00Z", "2027-04-02T11:00:00Z");
+
+        String pi = login(PI, DEMO_PASSWORD);
+        Map<String, Object> body = new HashMap<>();
+        body.put("decision", "APPROVE");
+        body.put("version", 0);
+        mockMvc.perform(post("/api/v1/bookings/" + booking + "/review")
+                        .header("Authorization", "Bearer " + pi)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(body)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("APPROVED"))
+                .andExpect(jsonPath("$.data.reviewerId").value(userId(PI)))
+                .andExpect(jsonPath("$.data.version").value(1));
+    }
+
+    @Test
+    @DisplayName("同一资源的重叠时段在审批时被拒绝：409 BOOKING_OVERLAP")
+    void overlappingApprovalRejected() throws Exception {
+        long resource = newResource(labId("LAB-A"), uniqueName("冲突资源"));
+        String researcher = login(RESEARCHER_A, DEMO_PASSWORD);
+        String pi = login(PI, DEMO_PASSWORD);
+
+        long first = book(researcher, resource, "2027-04-03T09:00:00Z", "2027-04-03T12:00:00Z");
+        long second = book(researcher, resource, "2027-04-03T11:00:00Z", "2027-04-03T13:00:00Z");
+        approve(pi, first, "APPROVE", null, 0);
+
+        Map<String, Object> body = Map.of("decision", "APPROVE", "version", 0);
+        mockMvc.perform(post("/api/v1/bookings/" + second + "/review")
+                        .header("Authorization", "Bearer " + pi)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(body)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("BOOKING_OVERLAP"));
+    }
+
+    @Test
+    @DisplayName("相邻时段（前一段结束 = 后一段开始）都可以被批准")
+    void adjacentBookingsBothApproved() throws Exception {
+        long resource = newResource(labId("LAB-A"), uniqueName("连排资源"));
+        String researcher = login(RESEARCHER_A, DEMO_PASSWORD);
+        String pi = login(PI, DEMO_PASSWORD);
+
+        long morning = book(researcher, resource, "2027-04-04T09:00:00Z", "2027-04-04T12:00:00Z");
+        long afternoon = book(researcher, resource, "2027-04-04T12:00:00Z", "2027-04-04T15:00:00Z");
+        approve(pi, morning, "APPROVE", null, 0);
+        approve(pi, afternoon, "APPROVE", null, 0);
+    }
+
+    @Test
+    @DisplayName("取消已批准预约后时段立刻释放，重叠预约可以再被批准")
+    void cancelReleasesSlot() throws Exception {
+        long resource = newResource(labId("LAB-A"), uniqueName("释放资源"));
+        String researcher = login(RESEARCHER_A, DEMO_PASSWORD);
+        String pi = login(PI, DEMO_PASSWORD);
+
+        long first = book(researcher, resource, "2027-04-05T09:00:00Z", "2027-04-05T12:00:00Z");
+        long second = book(researcher, resource, "2027-04-05T10:00:00Z", "2027-04-05T11:00:00Z");
+        approve(pi, first, "APPROVE", null, 0);
+
+        mockMvc.perform(post("/api/v1/bookings/" + first + "/cancel")
+                        .header("Authorization", "Bearer " + researcher)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("version", 1))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("CANCELED"));
+
+        approve(pi, second, "APPROVE", null, 0);
+    }
+
+    @Test
+    @DisplayName("科研人员没有 booking:review 权限，审批被拒")
+    void researcherCannotApprove() throws Exception {
+        long resource = newResource(labId("LAB-A"), uniqueName("权限资源"));
+        String researcher = login(RESEARCHER_A, DEMO_PASSWORD);
+        long booking = book(researcher, resource, "2027-04-06T09:00:00Z", "2027-04-06T10:00:00Z");
+
+        mockMvc.perform(post("/api/v1/bookings/" + booking + "/review")
+                        .header("Authorization", "Bearer " + researcher)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("decision", "APPROVE", "version", 0))))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @DisplayName("跨实验室：A 实验室 PI 不能审批 B 实验室的预约")
+    void crossLabApprovalForbidden() throws Exception {
+        long labB = labId("LAB-B");
+        long resource = newResource(labB, uniqueName("B室资源"));
+        String researcherB = login(RESEARCHER_B, DEMO_PASSWORD);
+        long booking = book(researcherB, resource, "2027-04-07T09:00:00Z", "2027-04-07T10:00:00Z");
+
+        String piA = login(PI, DEMO_PASSWORD);
+        mockMvc.perform(post("/api/v1/bookings/" + booking + "/review")
+                        .header("Authorization", "Bearer " + piA)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("decision", "APPROVE", "version", 0))))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("LAB_SCOPE_FORBIDDEN"));
+    }
+
+    @Test
+    @DisplayName("结束时间早于开始时间：参数校验失败 400")
+    void invalidWindowRejected() throws Exception {
+        long resource = newResource(labId("LAB-A"), uniqueName("非法区间"));
+        String researcher = login(RESEARCHER_A, DEMO_PASSWORD);
+        mockMvc.perform(post("/api/v1/bookings")
+                        .header("Authorization", "Bearer " + researcher)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(bookingBody(resource, "2027-04-08T12:00:00Z", "2027-04-08T09:00:00Z"))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+    }
+
+    @Test
+    @DisplayName("取消时版本号过期返回 409")
+    void staleVersionOnCancel() throws Exception {
+        long resource = newResource(labId("LAB-A"), uniqueName("取消乐观锁"));
+        String researcher = login(RESEARCHER_A, DEMO_PASSWORD);
+        long booking = book(researcher, resource, "2027-04-09T09:00:00Z", "2027-04-09T10:00:00Z");
+
+        mockMvc.perform(post("/api/v1/bookings/" + booking + "/cancel")
+                        .header("Authorization", "Bearer " + researcher)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("version", 42))))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("VERSION_CONFLICT"));
+    }
+
+    @Test
+    @DisplayName("科研人员只能看到自己的预约，看不到同事的")
+    void researcherOnlySeesOwnBookings() throws Exception {
+        long resource = newResource(labId("LAB-A"), uniqueName("隔离资源"));
+        String researcher = login(RESEARCHER_A, DEMO_PASSWORD);
+        book(researcher, resource, "2027-04-10T09:00:00Z", "2027-04-10T10:00:00Z");
+
+        mockMvc.perform(get("/api/v1/bookings").param("resourceId", String.valueOf(resource))
+                        .header("Authorization", "Bearer " + researcher))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.total").value(1));
+
+        String researcherB = login(RESEARCHER_B, DEMO_PASSWORD);
+        mockMvc.perform(get("/api/v1/bookings").param("resourceId", String.valueOf(resource))
+                        .header("Authorization", "Bearer " + researcherB))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.total").value(0));
+    }
+}
