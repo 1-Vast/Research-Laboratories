@@ -418,7 +418,7 @@ python scripts/e2e_smoke.py                                             # 终端
 - **整体行覆盖率 92.8%**（2154/2321 行）；JaCoCo 门禁整体 ≥85% 已在 CI 中强制
 - **端到端冒烟 72 项断言全通过**：五账号真实登录、项目/任务/周报三条工作流走完、交付快照不覆盖历史、周报列表回显关联任务、审批轨迹 2 条、审计动作齐全
 - 覆盖必测场景：注册重名、弱密码、登录成功/失败（统一提示）、**退出后旧令牌 401**、无权限 403、账号禁用、刷新令牌重放、**动态权限生效**、最后一个管理员保护、内置角色/被引用角色删除、**登录限流 429**、**来源校验**、**越权与失败登录审计留痕**、排序与分页边界；**业务侧**：草稿态建任务、过期版本 409、非成员读详情 403、负责人自批 403、非受派人开始任务 403、退回后重提快照历史、同周重复周报 409、提交后正文只读、存在未完成任务不允许结项
-- CI：GitHub Actions 每次推送执行 `mvnw verify` + 前端构建，[最近一次运行](https://github.com/1-Vast/Research-Laboratories/actions/workflows/ci.yml)
+- CI：GitHub Actions 每次推送执行 `mvnw verify` + 前端构建，[最近一次运行](https://github.com/1-Vast/Research-Laboratories/actions/workflows/ci.yml) 成功
 
 ![覆盖率摘要](docs/assets/coverage-summary.png)
 
