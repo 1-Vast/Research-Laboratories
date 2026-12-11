@@ -259,7 +259,7 @@ sequenceDiagram
 
 - 成果附件、知识库、通知、AI 周报草稿属第三阶段剩余部分，**当前仓库尚未实现**；对应权限码已在库中预留，但接口未建；
 - 前端共 11 个页面（登录、注册、工作台、用户管理、角色权限、审计日志、项目列表、项目详情、任务、周报、资源预约）；已用真实浏览器验证资源登记、申请、审批、取消和分页名称显示，尚未将浏览器操作固化为自动化测试；
-- 未做 Docker Compose、Redis / MinIO / WebSocket（第三阶段后续）；
+- Redis / MinIO / WebSocket 尚未实现；Compose 用于本地演示，自动冒烟结果以 CI 为准；
 - 登录限流为进程内固定窗口（重启清零、多实例不共享），后续换 Redis 计数；
 - 业务状态迁移用乐观锁（`version` 字段），高并发下的重试策略未实现，冲突直接返回 409 由前端提示刷新；资源预约的时段冲突除此之外还加了资源行悲观锁；
 - 审计覆盖身份、授权、科研业务主操作与资源/预约操作，成果与知识类操作待补齐。
@@ -410,7 +410,22 @@ export JWT_SIGNING_KEY="$(openssl rand -base64 48)"   # 生产必须固定且保
 未设置 `JWT_SIGNING_KEY` 时后端会生成本次启动专用的随机密钥（重启后旧令牌失效），仅适用于本地开发。
 数据库、Redis、MinIO 等配置项见 `.env.example`，**任何真实密钥都不得提交到仓库**。
 
-### 9.5 重置本地数据
+### 9.5 Docker Compose 本地演示
+
+需要 Docker Engine 与 Compose。首次启动会构建前后端镜像、启动 PostgreSQL 并自动迁移数据库；镜像下载速度影响首次启动时间。容器只监听本机，数据保存在 Docker 命名卷中。
+
+```bash
+# 首次使用：复制配置模板（已有 .env 时不要覆盖），自行生成并填入随机密钥与数据库密码
+cp .env.example .env
+docker compose up -d --build
+# 浏览 http://localhost:8080，健康检查 http://localhost:8080/actuator/health
+docker compose logs -f
+docker compose down
+```
+
+`.env` 中至少设置 `DB_PASSWORD` 和 `JWT_SIGNING_KEY`，不要使用模板中的占位值；可选设置 `LABFLOW_PORT`。`docker compose down` 不删除数据库卷。**这套配置只用于本地 HTTP 演示**：它关闭了 Cookie Secure，并会导入公开的演示账号；不能直接用于公网部署。公网环境需要先替换演示账号、配置 HTTPS、设置安全 Cookie 并限制访问。
+
+### 9.6 重置本地数据
 
 停止后端后删除 `backend/data/` 目录，再次启动即按迁移脚本重建。
 
@@ -461,7 +476,7 @@ python scripts/e2e_smoke.py                                             # 终端
 
 ## 12. 附加分申请（如实说明）
 
-第二阶段完成后，申请以下三项：**架构升级（DDD）**、**安全增强**、**自动化测试进阶（部分）**。其余项未实现，不申请。
+核心要求达标后，可结合下表和实际演示申请附加分；未验证的项目暂不按已得分计。
 
 | 附加项 | 当前状态 | 证据 / 说明 |
 | --- | --- | --- |
@@ -472,7 +487,7 @@ python scripts/e2e_smoke.py                                             # 终端
 | 外部系统（MinIO/SMTP）+1.5 | 未开始 | 第三阶段：附件私有桶、授权下载、邮件提醒 |
 | AI 集成 +1 | 未开始 | 第三阶段：后端适配器 + 授权数据 + 来源校验 |
 | Redis +0.5 | 未开始 | 第三阶段：吊销标志、缓存、限流 |
-| 部署 +0.5 | 未开始 | 第三阶段：Docker Compose |
+| 部署 +0.5 | 已提供本地 Compose，验证结果以 CI 为准 | `compose.yaml` 启动前端、后端及 PostgreSQL；[CI](https://github.com/1-Vast/Research-Laboratories/actions/workflows/ci.yml) 构建并执行启动冒烟 |
 | 无障碍 +0.5 | 部分（表单 label、焦点样式、状态用文字而非仅颜色区分） | 第三阶段：键盘全流程与读屏检查 |
 
 > 未列出的项视为不申请；最终分值以教师评定为准。
