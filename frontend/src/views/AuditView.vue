@@ -93,6 +93,7 @@ onMounted(load)
         </button>
       </div>
 
+      <div class="table-scroll" role="region" aria-label="审计日志" tabindex="0">
       <table>
         <thead>
           <tr>
@@ -122,6 +123,7 @@ onMounted(load)
           </tr>
         </tbody>
       </table>
+      </div>
 
       <div class="actions">
         <button type="button" :disabled="page <= 1 || loading" @click="prevPage">上一页</button>

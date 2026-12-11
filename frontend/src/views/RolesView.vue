@@ -117,6 +117,7 @@ onMounted(load)
     <div class="grid-2">
       <section class="card">
         <h2>角色列表</h2>
+        <div class="table-scroll" role="region" aria-label="角色列表" tabindex="0">
         <table>
           <thead>
             <tr>
@@ -130,12 +131,14 @@ onMounted(load)
             <tr
               v-for="role in roles"
               :key="role.id"
-              :style="{ background: selected?.id === role.id ? '#eef4fa' : '' }"
-              style="cursor: pointer"
-              @click="select(role)"
+              :class="{ selected: selected?.id === role.id }"
             >
               <td>{{ role.code }}</td>
-              <td>{{ role.name }}</td>
+              <td>
+                <button type="button" :aria-pressed="selected?.id === role.id" @click="select(role)">
+                  {{ role.name }}
+                </button>
+              </td>
               <td>{{ role.permissions.length }}</td>
               <td>
                 <span class="tag" :class="role.protectedRole ? 'ok' : ''">
@@ -145,6 +148,7 @@ onMounted(load)
             </tr>
           </tbody>
         </table>
+        </div>
       </section>
 
       <section class="card">

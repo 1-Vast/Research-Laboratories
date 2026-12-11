@@ -141,6 +141,7 @@ onMounted(async () => {
         </select>
       </div>
       <h3>资源目录</h3>
+      <div class="table-scroll" role="region" aria-label="资源目录" tabindex="0">
       <table>
         <thead><tr><th>资源</th><th>实验室</th><th>类别</th><th>状态</th><th>说明</th><th>操作</th></tr></thead>
         <tbody>
@@ -158,6 +159,7 @@ onMounted(async () => {
           <tr v-if="!resources.length"><td colspan="6" class="muted">暂无资源</td></tr>
         </tbody>
       </table>
+      </div>
       <div class="actions">
         <button type="button" :disabled="busy || resourcePage <= 1" @click="resourcePage--; run(async () => {})">上一页</button>
         <span>第 {{ resourcePage }} 页，共 {{ resourceTotal }} 条</span>
@@ -190,6 +192,7 @@ onMounted(async () => {
     <section v-if="hasPermission('booking:read')" class="card" style="margin-top: 18px">
       <h2>预约记录</h2>
       <p class="muted">显示本人预约；实验室负责人还可查看和审批所属实验室的预约。</p>
+      <div class="table-scroll" role="region" aria-label="预约记录" tabindex="0">
       <table>
         <thead><tr><th>资源</th><th>申请人</th><th>时间</th><th>用途</th><th>状态及审批意见</th><th>操作</th></tr></thead>
         <tbody>
@@ -208,6 +211,7 @@ onMounted(async () => {
           <tr v-if="!bookings.length"><td colspan="6" class="muted">暂无预约记录</td></tr>
         </tbody>
       </table>
+      </div>
       <div class="actions">
         <button type="button" :disabled="busy || bookingPage <= 1" @click="bookingPage--; run(async () => {})">上一页</button>
         <span>第 {{ bookingPage }} 页，共 {{ bookingTotal }} 条</span>
