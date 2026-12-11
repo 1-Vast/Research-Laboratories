@@ -9,6 +9,7 @@ import ProjectsView from '../views/ProjectsView.vue'
 import ProjectDetailView from '../views/ProjectDetailView.vue'
 import TasksView from '../views/TasksView.vue'
 import ReportsView from '../views/ReportsView.vue'
+import ResourcesView from '../views/ResourcesView.vue'
 import { authState, clearAuth, hasPermission, setToken, setUser } from '../stores/auth'
 import { fetchMe, tryRefresh } from '../api/auth'
 
@@ -43,6 +44,7 @@ const router = createRouter({
       component: ReportsView,
       meta: { permission: 'report:read' },
     },
+    { path: '/resources', name: 'resources', component: ResourcesView, meta: { permission: 'resource:read' } },
     {
       path: '/admin/users',
       name: 'admin-users',

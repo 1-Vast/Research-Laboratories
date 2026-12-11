@@ -1,6 +1,10 @@
 import http from './http'
 import type {
   ApiResponse,
+  ResourceInfo,
+  ResourceCategory,
+  BookingInfo,
+  BookingStatus,
   LabInfo,
   PageResult,
   ProjectDetailInfo,
@@ -244,4 +248,51 @@ export async function reviewReport(
 
 export async function deleteReport(id: number): Promise<void> {
   await http.delete(`/reports/${id}`)
+}
+
+// ---------------------------------------------------------------- 资源与预约
+
+export async function listResources(params: { labId?: number; page: number; size: number }): Promise<PageResult<ResourceInfo>> {
+  const { data } = await http.get<ApiResponse<PageResult<ResourceInfo>>>('/resources', { params })
+  return data.data
+}
+
+export async function getResource(id: number): Promise<ResourceInfo> {
+  const { data } = await http.get<ApiResponse<ResourceInfo>>(`/resources/${id}`)
+  return data.data
+}
+
+export async function createResource(payload: { labId: number; name: string; category: ResourceCategory; description?: string }): Promise<ResourceInfo> {
+  const { data } = await http.post<ApiResponse<ResourceInfo>>('/resources', payload)
+  return data.data
+}
+
+export async function updateResource(id: number, payload: { name: string; category: ResourceCategory; description?: string; version: number }): Promise<ResourceInfo> {
+  const { data } = await http.put<ApiResponse<ResourceInfo>>(`/resources/${id}`, payload)
+  return data.data
+}
+
+export async function setResourceEnabled(id: number, enabled: boolean, version: number): Promise<ResourceInfo> {
+  const { data } = await http.patch<ApiResponse<ResourceInfo>>(`/resources/${id}/enabled`, { enabled, version })
+  return data.data
+}
+
+export async function listBookings(params: { labId?: number; status?: BookingStatus; page: number; size: number }): Promise<PageResult<BookingInfo>> {
+  const { data } = await http.get<ApiResponse<PageResult<BookingInfo>>>('/bookings', { params })
+  return data.data
+}
+
+export async function createBooking(payload: { resourceId: number; startAt: string; endAt: string; purpose?: string }): Promise<BookingInfo> {
+  const { data } = await http.post<ApiResponse<BookingInfo>>('/bookings', payload)
+  return data.data
+}
+
+export async function reviewBooking(id: number, payload: { decision: ReviewDecision; reason?: string; version: number }): Promise<BookingInfo> {
+  const { data } = await http.post<ApiResponse<BookingInfo>>(`/bookings/${id}/review`, payload)
+  return data.data
+}
+
+export async function cancelBooking(id: number, version: number): Promise<BookingInfo> {
+  const { data } = await http.post<ApiResponse<BookingInfo>>(`/bookings/${id}/cancel`, { version })
+  return data.data
 }
