@@ -22,4 +22,7 @@ public interface LabScopeRepository {
 
     /** 实验室是否存在且启用。 */
     boolean existsEnabled(Long labId);
+
+    /** 在组织与项目同时变动时，串行化同一实验室的成员资格检查和写入。 */
+    void lockLab(Long labId);
 }

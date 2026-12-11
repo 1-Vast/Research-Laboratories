@@ -147,6 +147,34 @@ class ResourceApiTest extends ApiTestSupport {
     }
 
     @Test
+    @DisplayName("修改或停用资源省略版本号时拒绝写入")
+    void resourceWritesRequireVersion() throws Exception {
+        String token = login(PI, DEMO_PASSWORD);
+        String name = uniqueName("版本必填");
+        long id = createResource(token, labId("LAB-A"), name);
+
+        mockMvc.perform(put("/api/v1/resources/" + id)
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("name", uniqueName("无版本改名"), "category", "SERVER"))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.data[0].field").value("version"));
+
+        mockMvc.perform(patch("/api/v1/resources/" + id + "/enabled")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("enabled", false))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.data[0].field").value("version"));
+
+        mockMvc.perform(get("/api/v1/resources/" + id).header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.name").value(name))
+                .andExpect(jsonPath("$.data.enabled").value(true))
+                .andExpect(jsonPath("$.data.version").value(0));
+    }
+
+    @Test
     @DisplayName("停用资源后不能再被预约")
     void disabledResourceCannotBeBooked() throws Exception {
         String piToken = login(PI, DEMO_PASSWORD);

@@ -20,6 +20,15 @@ public class LabDirectoryRepositoryAdapter implements LabDirectoryRepository {
 
     @Override
     public List<LabSummary> findMyLabs(Long userId) {
+        return findLabs(userId, false);
+    }
+
+    @Override
+    public List<LabSummary> findManagedLabs(Long userId) {
+        return findLabs(userId, true);
+    }
+
+    private List<LabSummary> findLabs(Long userId, boolean piOnly) {
         if (userId == null) {
             return List.of();
         }
@@ -29,8 +38,7 @@ public class LabDirectoryRepositoryAdapter implements LabDirectoryRepository {
                 from labs l
                 join lab_members m on m.lab_id = l.id
                 where m.user_id = ? and m.active = true and l.enabled = true
-                order by l.code
-                """,
+                """ + (piOnly ? " and m.member_type = 'PI'" : "") + " order by l.code",
                 (rs, rowNum) -> new LabSummary(rs.getLong("id"), rs.getString("code"), rs.getString("name")),
                 userId);
     }

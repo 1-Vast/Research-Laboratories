@@ -18,6 +18,7 @@ import com.labflow.shared.web.TraceContext;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.validation.annotation.Validated;
@@ -32,6 +33,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 
@@ -39,7 +41,7 @@ import java.util.Map;
  * 周报工作流接口。
  *
  * <p>列表按整页批量填充 {@code taskIds}（一次 IN 查询），详情返回完整 taskIds；
- * 需要任务明细时再调 `/tasks/{id}`。</p>
+ * 需要任务明细时再调 `/tasks/{id}`。周筛选接收 ISO 日期，按该日期所在周的周一匹配。</p>
  */
 @RestController
 @RequestMapping("/api/v1")
@@ -58,11 +60,12 @@ public class ReportController {
             @PathVariable Long projectId,
             @RequestParam(required = false) Long authorId,
             @RequestParam(required = false) ReportStatus status,
+            @RequestParam(required = false) @DateTimeFormat(pattern = "uuuu-MM-dd") LocalDate weekStart,
             @RequestParam(required = false) String sort,
             @RequestParam(defaultValue = "1") @Min(value = 1, message = "page 从 1 开始") int page,
             @RequestParam(defaultValue = "20") @Min(value = 1, message = "size 至少为 1")
             @Max(value = 100, message = "size 最大为 100") int size) {
-        PageResult<Report> result = reportService.list(projectId, authorId, status, page, size, sort,
+        PageResult<Report> result = reportService.list(projectId, authorId, status, weekStart, page, size, sort,
                 CurrentUser.requireUserId());
         // 整页一次性取回关联任务，避免逐条查询造成 N+1；未关联的周报补空集合。
         Map<Long, List<Long>> taskIdsByReport = reportService.taskIdsOf(
@@ -125,7 +128,9 @@ public class ReportController {
         Long actorId = CurrentUser.requireUserId();
         Report saved = reportService.review(id, new ReviewReportCommand(request.decision(), request.note(),
                 request.version()), actorId);
-        return ApiResponse.ok(ResearchWebMapper.toReportVo(saved, reportService.taskIds(id, actorId)),
+        // A return puts the report back in the author's private editing state.
+        List<Long> taskIds = reportService.taskIdsOf(List.of(id)).getOrDefault(id, List.of());
+        return ApiResponse.ok(ResearchWebMapper.toReportVo(saved, taskIds),
                 TraceContext.currentTraceId());
     }
 }

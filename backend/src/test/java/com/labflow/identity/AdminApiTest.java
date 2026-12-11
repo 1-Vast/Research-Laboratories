@@ -1,17 +1,33 @@
 package com.labflow.identity;
 
 import com.jayway.jsonpath.JsonPath;
+import com.labflow.identity.application.UserAdminService;
+import com.labflow.identity.domain.repository.UserRepository;
+import com.labflow.shared.error.BusinessException;
+import com.labflow.shared.error.ErrorCode;
 import com.labflow.support.ApiTestSupport;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -21,6 +37,15 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 /** 管理接口的列表能力（排序/分页边界）与用户、角色的维护操作。 */
 @DisplayName("管理接口维护")
 class AdminApiTest extends ApiTestSupport {
+
+    @Autowired
+    private UserAdminService userAdmin;
+
+    @Autowired
+    private UserRepository users;
+
+    @Autowired
+    private PlatformTransactionManager transactionManager;
 
     @Test
     @DisplayName("用户列表支持白名单排序（降序）")
@@ -156,6 +181,50 @@ class AdminApiTest extends ApiTestSupport {
                         .content(json(Map.of("permissions", List.of("audit:read")))))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("user:manage")));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    @DisplayName("角色降级与另一管理员的禁用或删除并发时，仍保留可用管理员")
+    void concurrentAdminChangesPreserveLastAdmin(boolean deleteOther) throws Exception {
+        long originalAdmin = users.findByUsername(ADMIN_USERNAME).orElseThrow().id();
+        long otherAdmin = registerUser(uniqueUsername("otheradmin"));
+        userAdmin.assignRoles(otherAdmin, List.of("SYS_ADMIN"), originalAdmin);
+        var executor = Executors.newSingleThreadExecutor();
+        try {
+            Future<ErrorCode> competingChange = new TransactionTemplate(transactionManager).execute(tx -> {
+                if (deleteOther) {
+                    userAdmin.delete(otherAdmin, null);
+                } else {
+                    userAdmin.setEnabled(otherAdmin, false, null);
+                }
+                var started = new CountDownLatch(1);
+                Future<ErrorCode> result = executor.submit(() -> {
+                    started.countDown();
+                    try {
+                        userAdmin.assignRoles(originalAdmin, List.of("RESEARCHER"), null);
+                        return null;
+                    } catch (BusinessException ex) {
+                        return ex.code();
+                    }
+                });
+                assertThatCode(() -> assertThat(started.await(5, TimeUnit.SECONDS)).isTrue())
+                        .doesNotThrowAnyException();
+                // 第一个事务仍未提交，第二个事务必须等候同一个数据库锁。
+                assertThatThrownBy(() -> result.get(500, TimeUnit.MILLISECONDS))
+                        .isInstanceOf(TimeoutException.class);
+                return result;
+            });
+            assertThat(competingChange.get(5, TimeUnit.SECONDS)).isEqualTo(ErrorCode.LAST_ADMIN_PROTECTED);
+            assertThat(users.countEnabledUsersWithRole("SYS_ADMIN")).isEqualTo(1);
+            assertThat(users.findById(originalAdmin).orElseThrow().hasRole("SYS_ADMIN")).isTrue();
+        } finally {
+            executor.shutdownNow();
+            executor.awaitTermination(5, TimeUnit.SECONDS);
+            // 即使保护发生回归，后续测试仍可使用种子管理员。
+            userAdmin.assignRoles(originalAdmin, List.of("SYS_ADMIN"), originalAdmin);
+            userAdmin.assignRoles(otherAdmin, List.of("RESEARCHER"), originalAdmin);
+        }
     }
 
     private long roleIdByCode(String token, String code) throws Exception {

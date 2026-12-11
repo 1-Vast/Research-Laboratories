@@ -23,6 +23,9 @@ public interface TaskRepository {
     PageResult<Task> search(Long projectId, TaskStatus status, Long assigneeId, String keyword,
                             int page, int size, SortSpec sort);
 
+    PageResult<Task> searchMine(Long assigneeId, List<Long> piLabIds, TaskStatus status,
+                                int page, int size, SortSpec sort);
+
     /** 项目下非取消任务总数（进度分母）。 */
     long countNotCanceled(Long projectId);
 
@@ -31,6 +34,8 @@ public interface TaskRepository {
 
     /** 项目下未验收且未取消的任务数，用于结项前检查。 */
     long countOpen(Long projectId);
+
+    long countOpenForAssignee(Long projectId, Long assigneeId);
 
     TaskSubmission saveSubmission(TaskSubmission submission);
 

@@ -52,6 +52,11 @@ public class ReportRepositoryAdapter implements ReportRepository {
     }
 
     @Override
+    public Optional<Long> findProjectId(Long id) {
+        return reports.findProjectId(id);
+    }
+
+    @Override
     @Transactional
     public void delete(Report report) {
         if (report.id() != null) {
@@ -61,11 +66,16 @@ public class ReportRepositoryAdapter implements ReportRepository {
     }
 
     @Override
-    public PageResult<Report> search(Long projectId, Long authorId, ReportStatus status,
+    public PageResult<Report> search(Long projectId, Long actorId, boolean reviewer,
+                                     Long authorId, ReportStatus status, LocalDate weekStart,
                                      int page, int size, SortSpec sort) {
         Sort.Direction direction = sort.ascending() ? Sort.Direction.ASC : Sort.Direction.DESC;
-        PageRequest pageRequest = PageRequest.of(page - 1, size, Sort.by(direction, sort.field()));
-        Page<ReportJpaEntity> result = reports.search(projectId, authorId, status, pageRequest);
+        Sort ordering = Sort.by(direction, sort.field());
+        if (!"id".equals(sort.field())) {
+            ordering = ordering.and(Sort.by("id"));
+        }
+        PageRequest pageRequest = PageRequest.of(page - 1, size, ordering);
+        Page<ReportJpaEntity> result = reports.search(projectId, actorId, reviewer, authorId, status, weekStart, pageRequest);
         return PageResult.of(result.getContent().stream().map(ResearchMapper::toDomain).toList(),
                 result.getTotalElements(), page, size);
     }
@@ -73,6 +83,16 @@ public class ReportRepositoryAdapter implements ReportRepository {
     @Override
     public boolean existsWeek(Long projectId, Long authorId, LocalDate weekStart) {
         return reports.existsByProjectIdAndAuthorIdAndWeekStart(projectId, authorId, weekStart);
+    }
+
+    @Override
+    public boolean hasPendingReview(Long projectId, Long authorId) {
+        return reports.existsByProjectIdAndAuthorIdAndStatus(projectId, authorId, ReportStatus.SUBMITTED);
+    }
+
+    @Override
+    public boolean hasPendingReview(Long projectId) {
+        return reports.existsByProjectIdAndStatus(projectId, ReportStatus.SUBMITTED);
     }
 
     @Override

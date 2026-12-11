@@ -33,6 +33,11 @@ public class UserRepositoryAdapter implements UserRepository {
     }
 
     @Override
+    public Optional<User> findByIdForUpdate(Long id) {
+        return users.findByIdForUpdate(id).map(IdentityMapper::toDomain);
+    }
+
+    @Override
     public Optional<User> findByUsername(String username) {
         return users.findWithAuthoritiesByUsername(username).map(IdentityMapper::toDomain);
     }

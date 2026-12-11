@@ -12,7 +12,6 @@ import com.labflow.research.domain.Project;
 import com.labflow.research.domain.ProjectStatus;
 import com.labflow.research.domain.ReviewDecision;
 import com.labflow.research.infrastructure.persistence.ProjectRepositoryAdapter;
-import com.labflow.research.infrastructure.persistence.ReportRepositoryAdapter;
 import com.labflow.research.infrastructure.persistence.TaskRepositoryAdapter;
 import com.labflow.shared.error.BusinessException;
 import com.labflow.shared.error.ErrorCode;
@@ -23,8 +22,11 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.LocalDate;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -46,14 +48,13 @@ class ResearchWriteConcurrencyTest {
     private ReportService reportService;
     @Autowired
     private JdbcTemplate jdbc;
+    @Autowired
+    private PlatformTransactionManager transactionManager;
 
     @MockitoSpyBean
     private ProjectRepositoryAdapter projects;
     @MockitoSpyBean
     private TaskRepositoryAdapter tasks;
-    @MockitoSpyBean
-    private ReportRepositoryAdapter reports;
-
     @Test
     void competingProjectEditsRejectTheStaleVersion() throws Exception {
         long leader = userId("leader_demo");
@@ -89,9 +90,7 @@ class ResearchWriteConcurrencyTest {
         Project project = createProject(leader);
         long id = reportService.create(project.id(),
                 new CreateReportCommand(LocalDate.of(2027, 6, 1), "Original work", null, "Next week", null), leader).id();
-        CyclicBarrier barrier = new CyclicBarrier(2);
-        doAnswer(afterRead(barrier)).when(reports).findById(id);
-        doAnswer(beforeRead(barrier)).when(reports).findByIdForUpdate(id);
+        synchronizeProjectWrites(project.id());
 
         assertThat(race(
                 () -> reportService.update(id, new UpdateReportCommand("First", null, "Next week", null, 0), leader),
@@ -104,6 +103,7 @@ class ResearchWriteConcurrencyTest {
     void taskCreationCannotRacePastTheOpenTaskCheckOnProjectClose() throws Exception {
         long leader = userId("leader_demo");
         Project project = activateProject(leader);
+        publishDeliverable(project.id(), leader);
         synchronizeProjectWrites(project.id());
 
         ErrorCode[] results = race(
@@ -116,6 +116,61 @@ class ResearchWriteConcurrencyTest {
             assertThat(status).isEqualTo(ProjectStatus.ACTIVE.name());
             assertThat(results).containsExactly(ErrorCode.OPEN_TASKS_EXIST, null);
         }
+    }
+
+    @Test
+    void reportEditWaitingForProjectArchivalCannotWriteAfterCommit() throws Exception {
+        long leader = userId("leader_demo");
+        long pi = userId("pi_demo");
+        Project project = activateProject(leader);
+        publishDeliverable(project.id(), leader);
+        long reportId = reportService.create(project.id(),
+                new CreateReportCommand(LocalDate.of(2027, 6, 1), "Before archival", null, null, null), leader).id();
+        Project closing = projectService.requestClose(project.id(),
+                new CloseProjectCommand("Complete", project.version()), leader);
+
+        CountDownLatch archivedInTransaction = new CountDownLatch(1);
+        CountDownLatch editorReachedProjectLock = new CountDownLatch(1);
+        doAnswer(call -> {
+            if (archivedInTransaction.getCount() == 0) {
+                editorReachedProjectLock.countDown();
+            }
+            return call.callRealMethod();
+        }).when(projects).findByIdForUpdate(project.id());
+
+        ExecutorService workers = Executors.newFixedThreadPool(2);
+        try {
+            Future<?> archival = workers.submit(() -> new TransactionTemplate(transactionManager)
+                    .executeWithoutResult(transaction -> {
+                        projectService.approveClose(project.id(),
+                                new ReviewProjectCommand(ReviewDecision.APPROVE, null, closing.version()), pi);
+                        archivedInTransaction.countDown();
+                        try {
+                            assertThat(editorReachedProjectLock.await(10, TimeUnit.SECONDS)).isTrue();
+                        } catch (InterruptedException interrupted) {
+                            Thread.currentThread().interrupt();
+                            throw new IllegalStateException(interrupted);
+                        }
+                    }));
+            assertThat(archivedInTransaction.await(10, TimeUnit.SECONDS)).isTrue();
+            Future<ErrorCode> edit = workers.submit(() -> execute(() -> reportService.update(reportId,
+                    new UpdateReportCommand("After archival", null, null, null, 0), leader)));
+            archival.get(15, TimeUnit.SECONDS);
+            assertThat(edit.get(15, TimeUnit.SECONDS)).isEqualTo(ErrorCode.INVALID_STATE_TRANSITION);
+            assertThat(reportService.get(reportId, leader).work()).isEqualTo("Before archival");
+            assertThat(version("reports", reportId)).isZero();
+        } finally {
+            workers.shutdownNow();
+        }
+    }
+
+    private void publishDeliverable(long projectId, long leader) {
+        jdbc.update("""
+                INSERT INTO artifacts (project_id, author_id, title, type, status, reviewer_id,
+                                       version, created_at, updated_at)
+                VALUES (?, ?, 'Deliverable', 'EXPERIMENT_REPORT', 'PUBLISHED', ?,
+                        2, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+                """, projectId, leader, userId("pi_demo"));
     }
 
     private Project createProject(long leader) {

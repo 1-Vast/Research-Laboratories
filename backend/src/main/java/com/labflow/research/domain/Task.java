@@ -96,17 +96,25 @@ public class Task {
 
     /** IN_PROGRESS → SUBMITTED，同时生成一条不可变交付快照。 */
     public TaskSubmission submit(Long actorId, String content, int submissionNo, Instant now) {
+        return submit(actorId, content, false, submissionNo, now);
+    }
+
+    public TaskSubmission submit(Long actorId, String content, boolean hasAttachments, int submissionNo, Instant now) {
+        assertCanSubmit(actorId);
+        if (!hasAttachments && (content == null || content.isBlank())) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "交付正文和附件至少提供一项");
+        }
+        this.status = TaskStatus.SUBMITTED;
+        touch(now);
+        return TaskSubmission.submit(id, actorId, submissionNo, content == null ? "" : content.strip(), now);
+    }
+
+    public void assertCanSubmit(Long actorId) {
         assertAssignee(actorId, "只有受派人本人可以提交任务");
         if (status != TaskStatus.IN_PROGRESS) {
             throw new BusinessException(ErrorCode.INVALID_STATE_TRANSITION,
                     "只有进行中的任务可以提交（当前状态：" + status + "）");
         }
-        if (content == null || content.isBlank()) {
-            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "提交内容不能为空");
-        }
-        this.status = TaskStatus.SUBMITTED;
-        touch(now);
-        return TaskSubmission.submit(id, actorId, submissionNo, content.trim(), now);
     }
 
     /** SUBMITTED → DONE / RETURNED；审核人不得是受派人本人。 */

@@ -15,19 +15,31 @@ http.interceptors.request.use((config) => {
   return config
 })
 
-let refreshing: Promise<string | null> | null = null
+let refreshing: Promise<LoginResult | null> | null = null
 
-async function refreshAccessToken(): Promise<string | null> {
-  try {
-    const { data } = await axios.post<ApiResponse<LoginResult>>('/api/v1/auth/refresh', null, {
-      withCredentials: true,
-    })
-    setToken(data.data.accessToken)
-    return data.data.accessToken
-  } catch {
-    clearAuth()
-    return null
+/** 同页合并请求；支持 Web Locks 时跨标签页串行，确保浏览器先收到新的刷新 Cookie。 */
+export function refreshSession(): Promise<LoginResult | null> {
+  if (refreshing) return refreshing
+  const refresh = async (): Promise<LoginResult | null> => {
+    try {
+      const { data } = await axios.post<ApiResponse<LoginResult>>('/api/v1/auth/refresh', null, {
+        withCredentials: true,
+        timeout: 15000,
+      })
+      setToken(data.data.accessToken)
+      return data.data
+    } catch (error) {
+      if (axios.isAxiosError(error) && error.response?.status === 401) {
+        clearAuth()
+        return null
+      }
+      throw error
+    }
   }
+  refreshing = (typeof navigator !== 'undefined' && navigator.locks
+    ? navigator.locks.request('labflow-refresh', refresh)
+    : refresh()).finally(() => { refreshing = null })
+  return refreshing
 }
 
 http.interceptors.response.use(
@@ -39,11 +51,9 @@ http.interceptors.response.use(
 
     if (status === 401 && original && !original._retried && !isAuthRequest) {
       original._retried = true
-      refreshing = refreshing ?? refreshAccessToken()
-      const token = await refreshing
-      refreshing = null
-      if (token) {
-        original.headers = { ...(original.headers ?? {}), Authorization: `Bearer ${token}` }
+      const result = await refreshSession()
+      if (result) {
+        original.headers = { ...(original.headers ?? {}), Authorization: `Bearer ${result.accessToken}` }
         return http.request(original)
       }
       if (!window.location.pathname.startsWith('/login')) {
@@ -75,6 +85,8 @@ export function apiErrorMessage(error: unknown): string {
     if (error.response?.status === 429) {
       return '操作过于频繁，请稍后再试'
     }
+    if (!error.response) return '暂时无法连接服务器，请检查网络后重试'
+    if (error.response.status >= 500) return '服务暂时不可用，请稍后重试'
     return error.message
   }
   return '请求失败，请稍后重试'

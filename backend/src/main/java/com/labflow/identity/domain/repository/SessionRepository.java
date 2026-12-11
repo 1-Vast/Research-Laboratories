@@ -12,6 +12,8 @@ public interface SessionRepository {
 
     Optional<AuthSession> findById(UUID id);
 
+    Optional<AuthSession> findByIdForUpdate(UUID id);
+
     /** 用户被禁用或改密时吊销其全部会话。 */
     void revokeAllByUserId(Long userId, Instant now);
 }

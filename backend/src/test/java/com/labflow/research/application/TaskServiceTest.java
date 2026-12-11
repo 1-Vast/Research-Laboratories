@@ -14,7 +14,9 @@ import com.labflow.research.domain.TaskSubmission;
 import com.labflow.research.domain.repository.LabScopeRepository;
 import com.labflow.research.domain.repository.ProjectMemberRepository;
 import com.labflow.research.domain.repository.ProjectRepository;
+import com.labflow.research.domain.repository.TaskAttachmentRepository;
 import com.labflow.research.domain.repository.TaskRepository;
+import com.labflow.research.infrastructure.TaskAttachmentFiles;
 import com.labflow.shared.audit.AuditRecorder;
 import com.labflow.shared.error.BusinessException;
 import com.labflow.shared.error.ErrorCode;
@@ -39,6 +41,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -65,13 +68,19 @@ class TaskServiceTest {
     private LabScopeRepository labScope;
     @Mock
     private AuditRecorder audit;
+    @Mock
+    private TaskAttachmentRepository attachments;
+    @Mock
+    private TaskAttachmentFiles files;
 
     private TaskService service;
 
     @BeforeEach
     void setUp() {
+        lenient().when(members.isActiveMember(PROJECT_ID, LEADER_ID)).thenReturn(true);
         ProjectScopeService scope = new ProjectScopeService(members, labScope);
-        service = new TaskService(tasks, projects, members, scope, Clock.fixed(NOW, ZoneOffset.UTC), audit);
+        service = new TaskService(tasks, projects, members, scope, Clock.fixed(NOW, ZoneOffset.UTC), audit,
+                attachments, files);
     }
 
     private Project project(ProjectStatus status) {
@@ -132,12 +141,12 @@ class TaskServiceTest {
     }
 
     @Test
-    @DisplayName("我的任务只按受派人过滤")
-    void mineFiltersByAssignee() {
-        when(tasks.search(eq(null), eq(null), eq(ASSIGNEE_ID), eq(null), eq(1), eq(20), any()))
-                .thenReturn(com.labflow.shared.api.PageResult.of(List.of(), 0, 1, 20));
-        service.mine(ASSIGNEE_ID, null, 1, 20, null);
-        verify(tasks).search(eq(null), eq(null), eq(ASSIGNEE_ID), eq(null), eq(1), eq(20), any());
+    @DisplayName("我的任务查询携带受派人与 PI 实验室范围")
+    void mineFiltersByAssigneeAndScope() {
+        List<Long> piLabs = List.of(10L);
+        when(labScope.findPiLabIds(ASSIGNEE_ID)).thenReturn(piLabs);
+        service.mine(ASSIGNEE_ID, TaskStatus.TODO, 1, 20, null);
+        verify(tasks).searchMine(eq(ASSIGNEE_ID), eq(piLabs), eq(TaskStatus.TODO), eq(1), eq(20), any());
     }
 
     @Test

@@ -103,7 +103,7 @@ class ProjectApiTest extends ApiTestSupport {
     }
 
     @Test
-    @DisplayName("完整闭环：草稿 → 提交 → PI 审批 → 进行中")
+    @DisplayName("完整闭环：PI 批准立项，成果发布后申请结项并归档")
     void fullApprovalFlow() throws Exception {
         String leader = login(LEADER, DEMO_PASSWORD);
         long id = createProject(leader, labId("LAB-A"), "多模态感知融合");
@@ -133,6 +133,40 @@ class ProjectApiTest extends ApiTestSupport {
                 .andExpect(jsonPath("$.data[0].reviewType").value("INIT"))
                 .andExpect(jsonPath("$.data[0].decision").value("APPROVE"))
                 .andExpect(jsonPath("$.data[0].reviewerId").value(userId(PI)));
+
+        String closeRequest = "/api/v1/projects/" + id + "/close-request";
+        postJsonWithToken(closeRequest, Map.of("closeNote", "成果归档", "version", 2), leader)
+                .andExpect(status().isConflict());
+        MvcResult createdArtifact = postJsonWithToken("/api/v1/projects/" + id + "/artifacts",
+                Map.of("title", "结项实验报告", "type", "EXPERIMENT_REPORT"), leader)
+                .andExpect(status().isCreated()).andReturn();
+        Number artifactId = JsonPath.read(createdArtifact.getResponse().getContentAsString(), "$.data.id");
+        String artifact = "/api/v1/artifacts/" + artifactId;
+        postJsonWithToken(artifact + "/submit", Map.of("version", 0), leader)
+                .andExpect(status().isOk());
+        postJsonWithToken(closeRequest, Map.of("closeNote", "成果归档", "version", 2), leader)
+                .andExpect(status().isConflict());
+        postJsonWithToken(artifact + "/review", Map.of("decision", "APPROVE", "version", 1), pi)
+                .andExpect(status().isOk());
+        postJsonWithToken(closeRequest, Map.of("closeNote", "  ", "version", 2), leader)
+                .andExpect(status().isBadRequest());
+        MvcResult pendingArtifact = postJsonWithToken("/api/v1/projects/" + id + "/artifacts",
+                Map.of("title", "补充实验报告", "type", "EXPERIMENT_REPORT"), leader)
+                .andExpect(status().isCreated()).andReturn();
+        Number pendingId = JsonPath.read(pendingArtifact.getResponse().getContentAsString(), "$.data.id");
+        String pending = "/api/v1/artifacts/" + pendingId;
+        postJsonWithToken(pending + "/submit", Map.of("version", 0), leader)
+                .andExpect(status().isOk());
+        postJsonWithToken(closeRequest, Map.of("closeNote", "成果归档", "version", 2), leader)
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("CLOSING"));
+        postJsonWithToken("/api/v1/projects/" + id + "/close-approve",
+                Map.of("decision", "APPROVE", "version", 3), pi)
+                .andExpect(status().isConflict());
+        postJsonWithToken(pending + "/review", Map.of("decision", "APPROVE", "version", 1), pi)
+                .andExpect(status().isOk());
+        postJsonWithToken("/api/v1/projects/" + id + "/close-approve",
+                Map.of("decision", "APPROVE", "version", 3), pi)
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("ARCHIVED"));
     }
 
     @Test
@@ -233,8 +267,8 @@ class ProjectApiTest extends ApiTestSupport {
     }
 
     @Test
-    @DisplayName("立项通过后负责人可加成员，成员随后即可读取详情")
-    void addedMemberCanRead() throws Exception {
+    @DisplayName("项目成员须属于本实验室，未完成任务阻止移除，取消后可移除")
+    void membershipRespectsLabAndOpenTasks() throws Exception {
         String leader = login(LEADER, DEMO_PASSWORD);
         long id = createProject(leader, labId("LAB-A"), "成员授权测试项目");
 
@@ -254,6 +288,20 @@ class ProjectApiTest extends ApiTestSupport {
         mockMvc.perform(post("/api/v1/projects/" + id + "/members")
                         .header("Authorization", "Bearer " + leader)
                         .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("userId", userId(RESEARCHER_B)))))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("LAB_SCOPE_FORBIDDEN"));
+
+        mockMvc.perform(post("/api/v1/projects/" + id + "/members")
+                        .header("Authorization", "Bearer " + leader)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("userId", userId(RESEARCHER_A), "memberType", "LEADER"))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+
+        mockMvc.perform(post("/api/v1/projects/" + id + "/members")
+                        .header("Authorization", "Bearer " + leader)
+                        .contentType(MediaType.APPLICATION_JSON)
                         .content(json(Map.of("userId", userId(RESEARCHER_A), "memberType", "MEMBER"))))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.data.memberType").value("MEMBER"));
@@ -264,6 +312,31 @@ class ProjectApiTest extends ApiTestSupport {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.project.id").value(id))
                 .andExpect(jsonPath("$.data.progress.total").value(0));
+
+        long memberId = userId(RESEARCHER_A);
+        MvcResult assigned = mockMvc.perform(post("/api/v1/projects/" + id + "/tasks")
+                        .header("Authorization", "Bearer " + leader)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("assigneeId", memberId, "title", "待交接任务"))))
+                .andExpect(status().isCreated())
+                .andReturn();
+        long taskId = ((Number) JsonPath.read(assigned.getResponse().getContentAsString(), "$.data.id")).longValue();
+        String membership = "/api/v1/projects/" + id + "/members/" + memberId;
+        mockMvc.perform(delete(membership).header("Authorization", "Bearer " + leader))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("OPEN_TASKS_EXIST"));
+
+        mockMvc.perform(get("/api/v1/projects/" + id).header("Authorization", "Bearer " + member))
+                .andExpect(status().isOk());
+        mockMvc.perform(post("/api/v1/tasks/" + taskId + "/cancel")
+                        .header("Authorization", "Bearer " + leader)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("reason", "无需继续", "version", 0))))
+                .andExpect(status().isOk());
+        mockMvc.perform(delete(membership).header("Authorization", "Bearer " + leader))
+                .andExpect(status().isNoContent());
+        mockMvc.perform(get("/api/v1/projects/" + id).header("Authorization", "Bearer " + member))
+                .andExpect(status().isForbidden());
     }
 
     @Test

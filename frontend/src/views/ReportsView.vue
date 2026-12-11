@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, nextTick, onMounted, reactive, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import AppLayout from '../components/AppLayout.vue'
+import PageHeading from '../components/PageHeading.vue'
 import { apiErrorMessage } from '../api/http'
 import {
   createReport,
@@ -25,6 +26,8 @@ const tasks = ref<TaskInfo[]>([])
 const isLeader = ref(false)
 const isPi = ref(false)
 const total = ref(0)
+const selectedWeek = ref('')
+const appliedWeek = ref('')
 const page = ref(1)
 const size = ref(10)
 const error = ref('')
@@ -32,6 +35,7 @@ const loading = ref(false)
 const busy = ref(false)
 
 const editing = ref(false)
+const editor = ref<HTMLElement | null>(null)
 const editingId = ref<number | null>(null)
 const form = reactive({
   weekStart: '',
@@ -56,7 +60,11 @@ async function load() {
   loading.value = true
   error.value = ''
   try {
-    const result = await listReports(projectId, { page: page.value, size: size.value })
+    const result = await listReports(projectId, {
+      page: page.value,
+      size: size.value,
+      weekStart: appliedWeek.value || undefined,
+    })
     reports.value = result.items
     total.value = result.total
   } catch (err) {
@@ -64,6 +72,17 @@ async function load() {
   } finally {
     loading.value = false
   }
+}
+
+function applyWeek() {
+  appliedWeek.value = selectedWeek.value
+  page.value = 1
+  return load()
+}
+
+function clearWeek() {
+  selectedWeek.value = ''
+  return applyWeek()
 }
 
 async function loadContext() {
@@ -105,6 +124,7 @@ function startCreate() {
   form.taskIds = []
   form.version = 0
   editing.value = true
+  void nextTick(() => editor.value?.focus())
 }
 
 function startEdit(report: ReportInfo) {
@@ -116,6 +136,7 @@ function startEdit(report: ReportInfo) {
   form.taskIds = [...report.taskIds]
   form.version = report.version
   editing.value = true
+  void nextTick(() => editor.value?.focus())
 }
 
 async function save() {
@@ -176,40 +197,85 @@ onMounted(async () => {
 
 <template>
   <AppLayout>
-    <section class="card">
-      <div class="toolbar" style="justify-content: space-between">
-        <h2 style="margin: 0">进度周报</h2>
-        <button v-if="canCreate" type="button" class="primary" @click="startCreate">写周报</button>
-      </div>
+    <PageHeading title="进度周报" description="按项目记录本周进展、阻塞和下一步计划。">
+      <template v-if="projectId !== null" #context>
+        <RouterLink :to="'/projects/' + projectId" class="page-context">← 返回项目</RouterLink>
+      </template>
+      <template #actions>
+          <button v-if="canCreate" type="button" class="primary" @click="startCreate">写周报</button>
+      </template>
+    </PageHeading>
+    <p v-if="error" class="error" role="alert">{{ error }}</p>
+    <section v-if="editing" ref="editor" class="card editor-panel" tabindex="-1" aria-labelledby="report-editor-title">
+      <h2 id="report-editor-title">{{ editingId === null ? '新建周报' : '编辑周报' }}</h2>
+      <p class="notice">周起始日会自动归一到所在周的周一；提交后正文只读，需要修改请让负责人退回。</p>
+      <form @submit.prevent="save">
+        <div class="grid-2">
+          <div class="field">
+            <label for="r-week">周内任意一天</label>
+            <input id="r-week" v-model="form.weekStart" type="date" :disabled="editingId !== null" required />
+          </div>
+          <div class="field">
+            <label for="r-tasks">关联任务（可选）</label>
+            <select id="r-tasks" v-model="form.taskIds" multiple size="4">
+              <option v-for="task in tasks" :key="task.id" :value="task.id">{{ task.title }}</option>
+            </select>
+          </div>
+        </div>
+        <div class="field">
+          <label for="r-work">本周工作</label>
+          <input id="r-work" v-model="form.work" maxlength="4000" />
+        </div>
+        <div class="field">
+          <label for="r-block">阻塞项</label>
+          <input id="r-block" v-model="form.blockers" maxlength="2000" />
+        </div>
+        <div class="field">
+          <label for="r-next">下周计划</label>
+          <input id="r-next" v-model="form.nextPlan" maxlength="2000" />
+        </div>
+        <div class="actions">
+          <button class="primary" type="submit" :disabled="busy">保存草稿</button>
+          <button type="button" @click="editing = false">取消</button>
+        </div>
+      </form>
+    </section>
+
+    <section class="card record-panel">
 
       <p v-if="projectId === null" class="notice">
         请从项目详情页进入周报页面（周报按项目归档）。
       </p>
-      <p v-if="error" class="error" role="alert">{{ error }}</p>
 
       <template v-if="projectId !== null">
-        <div class="toolbar">
-          <span class="muted">共 {{ total }} 份周报</span>
-        </div>
+        <form class="report-filters" @submit.prevent="applyWeek">
+          <div class="field">
+            <label for="report-filter-week">按周筛选</label>
+            <input id="report-filter-week" v-model="selectedWeek" type="date" aria-describedby="report-filter-hint" />
+          </div>
+          <button type="submit" class="primary" :disabled="loading">筛选</button>
+          <button type="button" :disabled="loading || (!selectedWeek && !appliedWeek)" @click="clearWeek">清除</button>
+        </form>
+        <p id="report-filter-hint" class="muted">选择所在周的任意一天。<span role="status">共 {{ total }} 份周报</span></p>
 
         <div class="table-scroll" role="region" aria-label="进度周报" tabindex="0">
-        <table>
-          <thead>
-            <tr>
-              <th>周起始</th>
-              <th>状态</th>
-              <th>本周工作</th>
-              <th>阻塞项</th>
-              <th>操作</th>
+        <table class="record-table" role="table">
+          <thead role="rowgroup">
+            <tr role="row">
+              <th scope="col" role="columnheader">周起始</th>
+              <th scope="col" role="columnheader">状态</th>
+              <th scope="col" role="columnheader">本周工作</th>
+              <th scope="col" role="columnheader">阻塞项</th>
+              <th scope="col" role="columnheader">操作</th>
             </tr>
           </thead>
-          <tbody>
-            <tr v-for="report in reports" :key="report.id">
-              <td>{{ formatDate(report.weekStart) }}</td>
-              <td><span :class="statusTagClass(report.status)">{{ reportStatusLabel[report.status] }}</span></td>
-              <td>{{ report.work || '—' }}</td>
-              <td>{{ report.blockers || '—' }}</td>
-              <td>
+          <tbody role="rowgroup">
+            <tr role="row" v-for="report in reports" :key="report.id">
+              <td role="cell" class="record-title">{{ formatDate(report.weekStart) }}</td>
+              <td role="cell" data-label="状态"><span :class="statusTagClass(report.status)">{{ reportStatusLabel[report.status] }}</span></td>
+              <td role="cell" data-label="本周工作">{{ report.work || '—' }}</td>
+              <td role="cell" data-label="阻塞项">{{ report.blockers || '—' }}</td>
+              <td role="cell" class="record-actions">
                 <button
                   v-if="report.authorId === myId && ['DRAFT', 'RETURNED'].includes(report.status)"
                   type="button"
@@ -241,8 +307,10 @@ onMounted(async () => {
                 </template>
               </td>
             </tr>
-            <tr v-if="reports.length === 0 && !loading">
-              <td colspan="5" class="muted">还没有周报。每周同一个人在同一项目下只能写一份。</td>
+            <tr role="row" v-if="reports.length === 0 && !loading">
+              <td role="cell" colspan="5" class="muted">
+                {{ appliedWeek ? '该周没有符合条件的周报。' : '还没有周报。每周同一个人在同一项目下只能写一份。' }}
+              </td>
             </tr>
           </tbody>
         </table>
@@ -262,39 +330,6 @@ onMounted(async () => {
       </template>
     </section>
 
-    <section v-if="editing" class="card" style="margin-top: 18px">
-      <h2>{{ editingId === null ? '新建周报' : '编辑周报' }}</h2>
-      <p class="notice">周起始日会自动归一到所在周的周一；提交后正文只读，需要修改请让负责人退回。</p>
-      <form @submit.prevent="save">
-        <div class="grid-2">
-          <div class="field">
-            <label for="r-week">周内任意一天</label>
-            <input id="r-week" v-model="form.weekStart" type="date" :disabled="editingId !== null" required />
-          </div>
-          <div class="field">
-            <label>关联任务（可选）</label>
-            <select v-model="form.taskIds" multiple size="4">
-              <option v-for="task in tasks" :key="task.id" :value="task.id">{{ task.title }}</option>
-            </select>
-          </div>
-        </div>
-        <div class="field">
-          <label for="r-work">本周工作</label>
-          <input id="r-work" v-model="form.work" maxlength="4000" />
-        </div>
-        <div class="field">
-          <label for="r-block">阻塞项</label>
-          <input id="r-block" v-model="form.blockers" maxlength="2000" />
-        </div>
-        <div class="field">
-          <label for="r-next">下周计划</label>
-          <input id="r-next" v-model="form.nextPlan" maxlength="2000" />
-        </div>
-        <div class="actions">
-          <button class="primary" type="submit" :disabled="busy">保存草稿</button>
-          <button type="button" @click="editing = false">取消</button>
-        </div>
-      </form>
-    </section>
+
   </AppLayout>
 </template>

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import AppLayout from '../components/AppLayout.vue'
+import PageHeading from '../components/PageHeading.vue'
 import { apiErrorMessage } from '../api/http'
 import { assignRolePermissions, createRole, deleteRole, listPermissions, listRoles } from '../api/admin'
 import type { PermissionInfo, RoleInfo } from '../types'
@@ -111,6 +112,7 @@ onMounted(load)
 
 <template>
   <AppLayout>
+    <PageHeading title="角色与权限" description="为角色配置可执行的操作。" />
     <p v-if="error" class="error" role="alert">{{ error }}</p>
     <p v-if="message" class="notice">{{ message }}</p>
 

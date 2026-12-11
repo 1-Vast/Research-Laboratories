@@ -10,5 +10,5 @@ public record UpdateResourceRequest(
         @NotBlank(message = "资源名称不能为空") @Size(max = 120, message = "资源名称最多 120 字") String name,
         @NotNull(message = "资源类别不能为空") ResourceCategory category,
         @Size(max = 500, message = "资源说明最多 500 字") String description,
-        Integer version) {
+        @NotNull(message = "version 不能为空") Integer version) {
 }

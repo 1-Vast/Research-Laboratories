@@ -23,6 +23,10 @@ spring:
   mvc:
     problemdetails:
       enabled: false
+  servlet:
+    multipart:
+      max-file-size: 20MB
+      max-request-size: 21MB
 
 server:
   port: ${SERVER_PORT:8080}
@@ -57,6 +61,11 @@ springdoc:
   paths-to-match: /api/**
 
 labflow:
+  artifact-storage:
+    endpoint: ${LABFLOW_ARTIFACT_STORAGE_ENDPOINT:}
+    access-key: ${LABFLOW_ARTIFACT_STORAGE_ACCESS_KEY:}
+    secret-key: ${LABFLOW_ARTIFACT_STORAGE_SECRET_KEY:}
+    bucket: ${LABFLOW_ARTIFACT_STORAGE_BUCKET:labflow-artifacts}
   jwt:
     issuer: labflow
     # 未配置时启动阶段随机生成（重启后旧令牌失效），生产必须通过环境变量注入

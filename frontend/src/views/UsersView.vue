@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue'
 import AppLayout from '../components/AppLayout.vue'
+import PageHeading from '../components/PageHeading.vue'
 import { apiErrorMessage } from '../api/http'
 import {
   assignUserRoles,
@@ -142,8 +143,9 @@ onMounted(async () => {
 
 <template>
   <AppLayout>
+    <PageHeading title="用户管理" description="维护登录账号与角色分配。" />
     <section class="card">
-      <h2>用户管理</h2>
+      <h2>账号列表</h2>
       <p v-if="error" class="error" role="alert">{{ error }}</p>
 
       <div class="toolbar">

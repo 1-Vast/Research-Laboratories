@@ -25,8 +25,9 @@ public interface ProjectJpaRepository extends JpaRepository<ProjectJpaEntity, Lo
     @Query("""
             select p from ProjectJpaEntity p
             where (p.labId in :piLabIds
-                   or exists (select 1 from ProjectMemberJpaEntity m
-                              where m.projectId = p.id and m.userId = :userId and m.active = true))
+                   or exists (select 1 from ProjectMemberJpaEntity m, LabMembershipJpaEntity lm
+                              where m.projectId = p.id and m.userId = :userId and m.active = true
+                                and lm.id.labId = p.labId and lm.id.userId = m.userId and lm.active = true))
               and (:labId is null or p.labId = :labId)
               and (:status is null or p.status = :status)
               and (:pattern is null or lower(p.name) like :pattern)

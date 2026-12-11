@@ -12,6 +12,9 @@ import java.util.UUID;
 
 public interface RefreshTokenJpaRepository extends JpaRepository<RefreshTokenJpaEntity, UUID> {
 
+    @Query("select t.sessionId from RefreshTokenJpaEntity t where t.tokenHash = :tokenHash")
+    Optional<UUID> findSessionIdByTokenHash(@Param("tokenHash") String tokenHash);
+
     Optional<RefreshTokenJpaEntity> findByTokenHash(String tokenHash);
 
     List<RefreshTokenJpaEntity> findBySessionId(UUID sessionId);

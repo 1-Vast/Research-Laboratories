@@ -39,6 +39,11 @@ public class RoleRepositoryAdapter implements RoleRepository {
     }
 
     @Override
+    public boolean lockByCode(String code) {
+        return roles.findByCodeForUpdate(code).isPresent();
+    }
+
+    @Override
     public List<Role> findByCodes(Collection<String> codes) {
         if (codes == null || codes.isEmpty()) {
             return List.of();

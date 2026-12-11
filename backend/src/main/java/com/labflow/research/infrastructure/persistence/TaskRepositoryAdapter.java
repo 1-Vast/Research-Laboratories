@@ -64,9 +64,22 @@ public class TaskRepositoryAdapter implements TaskRepository {
         String pattern = keyword == null || keyword.isBlank()
                 ? null
                 : "%" + keyword.trim().toLowerCase(Locale.ROOT) + "%";
+        return toPage(tasks.search(projectId, status, assigneeId, pattern, pageRequest(page, size, sort)), page, size);
+    }
+
+    @Override
+    public PageResult<Task> searchMine(Long assigneeId, List<Long> piLabIds, TaskStatus status,
+                                       int page, int size, SortSpec sort) {
+        List<Long> scope = piLabIds.isEmpty() ? List.of(-1L) : piLabIds;
+        return toPage(tasks.searchMine(assigneeId, scope, status, pageRequest(page, size, sort)), page, size);
+    }
+
+    private PageRequest pageRequest(int page, int size, SortSpec sort) {
         Sort.Direction direction = sort.ascending() ? Sort.Direction.ASC : Sort.Direction.DESC;
-        PageRequest pageRequest = PageRequest.of(page - 1, size, Sort.by(direction, sort.field()));
-        Page<TaskJpaEntity> result = tasks.search(projectId, status, assigneeId, pattern, pageRequest);
+        return PageRequest.of(page - 1, size, Sort.by(direction, sort.field()));
+    }
+
+    private PageResult<Task> toPage(Page<TaskJpaEntity> result, int page, int size) {
         return PageResult.of(result.getContent().stream().map(ResearchMapper::toDomain).toList(),
                 result.getTotalElements(), page, size);
     }
@@ -84,6 +97,12 @@ public class TaskRepositoryAdapter implements TaskRepository {
     @Override
     public long countOpen(Long projectId) {
         return tasks.countOpen(projectId, TaskStatus.DONE, TaskStatus.CANCELED);
+    }
+
+    @Override
+    public long countOpenForAssignee(Long projectId, Long assigneeId) {
+        return tasks.countByProjectIdAndAssigneeIdAndStatusNotIn(projectId, assigneeId,
+                List.of(TaskStatus.DONE, TaskStatus.CANCELED));
     }
 
     @Override

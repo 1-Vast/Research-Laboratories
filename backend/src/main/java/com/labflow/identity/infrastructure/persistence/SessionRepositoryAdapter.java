@@ -34,6 +34,12 @@ public class SessionRepositoryAdapter implements SessionRepository {
 
     @Override
     @Transactional
+    public Optional<AuthSession> findByIdForUpdate(UUID id) {
+        return sessions.findByIdForUpdate(id).map(IdentityMapper::toDomain);
+    }
+
+    @Override
+    @Transactional
     public void revokeAllByUserId(Long userId, Instant now) {
         sessions.revokeAllByUserId(userId, now);
     }

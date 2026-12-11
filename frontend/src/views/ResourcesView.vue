@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { nextTick, onMounted, reactive, ref } from 'vue'
 import AppLayout from '../components/AppLayout.vue'
+import PageHeading from '../components/PageHeading.vue'
 import { apiErrorMessage } from '../api/http'
 import { cancelBooking, createBooking, createResource, getResource, listBookings, listMyLabs, listResources, reviewBooking, setResourceEnabled, updateResource } from '../api/research'
 import { authState, hasPermission } from '../stores/auth'
@@ -21,6 +22,8 @@ const size = 10
 const error = ref('')
 const busy = ref(false)
 const editing = ref(false)
+const resourceEditor = ref<HTMLElement | null>(null)
+const bookingEditor = ref<HTMLElement | null>(null)
 const editingResource = ref<ResourceInfo | null>(null)
 const bookingResource = ref<ResourceInfo | null>(null)
 const form = reactive({ labId: '' as number | '', name: '', category: 'WORKSTATION' as ResourceCategory, description: '' })
@@ -66,6 +69,7 @@ function edit(resource?: ResourceInfo) {
   form.category = resource?.category || 'WORKSTATION'
   form.description = resource?.description || ''
   editing.value = true
+  void nextTick(() => resourceEditor.value?.focus())
 }
 function saveResource() {
   if (form.labId === '') { error.value = '请选择实验室'; return }
@@ -83,6 +87,7 @@ function startBooking(resource: ResourceInfo) {
   bookingForm.startAt = ''
   bookingForm.endAt = ''
   bookingForm.purpose = ''
+  void nextTick(() => bookingEditor.value?.focus())
 }
 function saveBooking() {
   const resource = bookingResource.value
@@ -127,12 +132,35 @@ onMounted(async () => {
 
 <template>
   <AppLayout>
-    <section class="card">
-      <div class="toolbar" style="justify-content: space-between">
-        <h2>资源预约</h2>
-        <button v-if="hasPermission('resource:manage')" class="primary" type="button" @click="edit()">登记资源</button>
-      </div>
-      <p v-if="error" class="error" role="alert">{{ error }}</p>
+    <PageHeading title="资源预约" description="查看实验资源、申请使用时段并跟踪审批状态。">
+      <template #actions>
+          <button v-if="hasPermission('resource:manage')" class="primary" type="button" @click="edit()">登记资源</button>
+      </template>
+    </PageHeading>
+    <p v-if="error" class="error" role="alert">{{ error }}</p>
+    <section v-if="editing" ref="resourceEditor" class="card editor-panel" tabindex="-1" aria-labelledby="resource-editor-title">
+      <h2 id="resource-editor-title">{{ editingResource ? '编辑资源' : '登记资源' }}</h2>
+      <form @submit.prevent="saveResource">
+        <div class="field"><label for="resource-lab">实验室</label><select id="resource-lab" v-model="form.labId" :disabled="!!editingResource" required><option value="">请选择</option><option v-for="lab in labs" :key="lab.id" :value="lab.id">{{ lab.name }}</option></select></div>
+        <div class="field"><label for="resource-name">名称</label><input id="resource-name" v-model="form.name" maxlength="120" required /></div>
+        <div class="field"><label for="resource-category">类别</label><select id="resource-category" v-model="form.category"><option v-for="(label, key) in categories" :key="key" :value="key">{{ label }}</option></select></div>
+        <div class="field"><label for="resource-description">说明</label><textarea id="resource-description" v-model="form.description" maxlength="500" /></div>
+        <div class="actions"><button class="primary" :disabled="busy">保存</button><button type="button" @click="editing = false">取消</button></div>
+      </form>
+    </section>
+
+    <section v-if="bookingResource" ref="bookingEditor" class="card editor-panel" tabindex="-1" aria-labelledby="booking-editor-title">
+      <h2 id="booking-editor-title">预约 {{ bookingResource.name }}</h2>
+      <p class="notice">预约需经实验室负责人审批；结束时间与下一次预约的开始时间可以相同。</p>
+      <form @submit.prevent="saveBooking">
+        <div class="field"><label for="booking-start">开始时间</label><input id="booking-start" v-model="bookingForm.startAt" type="datetime-local" required /></div>
+        <div class="field"><label for="booking-end">结束时间</label><input id="booking-end" v-model="bookingForm.endAt" type="datetime-local" required /></div>
+        <div class="field"><label for="booking-purpose">用途</label><textarea id="booking-purpose" v-model="bookingForm.purpose" maxlength="500" /></div>
+        <div class="actions"><button class="primary" :disabled="busy">提交预约</button><button type="button" @click="bookingResource = null">取消</button></div>
+      </form>
+    </section>
+
+    <section class="card record-panel">
       <div class="field">
         <label for="resource-lab-filter">实验室</label>
         <select id="resource-lab-filter" v-model="labId" @change="filter">
@@ -142,13 +170,13 @@ onMounted(async () => {
       </div>
       <h3>资源目录</h3>
       <div class="table-scroll" role="region" aria-label="资源目录" tabindex="0">
-      <table>
-        <thead><tr><th>资源</th><th>实验室</th><th>类别</th><th>状态</th><th>说明</th><th>操作</th></tr></thead>
-        <tbody>
-          <tr v-for="resource in resources" :key="resource.id">
-            <td>{{ resource.name }}</td><td>{{ labName(resource.labId) }}</td><td>{{ categories[resource.category] }}</td>
-            <td>{{ resource.enabled ? '可预约' : '已停用' }}</td><td>{{ resource.description || '—' }}</td>
-            <td>
+      <table class="record-table" role="table">
+        <thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">资源</th><th scope="col" role="columnheader">实验室</th><th scope="col" role="columnheader">类别</th><th scope="col" role="columnheader">状态</th><th scope="col" role="columnheader">说明</th><th scope="col" role="columnheader">操作</th></tr></thead>
+        <tbody role="rowgroup">
+          <tr role="row" v-for="resource in resources" :key="resource.id">
+            <td role="cell" class="record-title">{{ resource.name }}</td><td role="cell" data-label="实验室">{{ labName(resource.labId) }}</td><td role="cell" data-label="类别">{{ categories[resource.category] }}</td>
+            <td role="cell" data-label="状态"><span class="tag" :class="resource.enabled ? 'ok' : 'off'">{{ resource.enabled ? '可预约' : '已停用' }}</span></td><td role="cell" data-label="说明">{{ resource.description || '—' }}</td>
+            <td role="cell" class="record-actions">
               <button v-if="resource.enabled && hasPermission('booking:create')" type="button" :disabled="busy" @click="startBooking(resource)">预约</button>
               <template v-if="hasPermission('resource:manage')">
                 <button type="button" :disabled="busy" @click="edit(resource)">编辑</button>
@@ -156,7 +184,7 @@ onMounted(async () => {
               </template>
             </td>
           </tr>
-          <tr v-if="!resources.length"><td colspan="6" class="muted">暂无资源</td></tr>
+          <tr role="row" v-if="!resources.length"><td role="cell" colspan="6" class="muted">暂无资源</td></tr>
         </tbody>
       </table>
       </div>
@@ -167,40 +195,25 @@ onMounted(async () => {
       </div>
     </section>
 
-    <section v-if="editing" class="card" style="margin-top: 18px">
-      <h2>{{ editingResource ? '编辑资源' : '登记资源' }}</h2>
-      <form @submit.prevent="saveResource">
-        <div class="field"><label for="resource-lab">实验室</label><select id="resource-lab" v-model="form.labId" :disabled="!!editingResource" required><option value="">请选择</option><option v-for="lab in labs" :key="lab.id" :value="lab.id">{{ lab.name }}</option></select></div>
-        <div class="field"><label for="resource-name">名称</label><input id="resource-name" v-model="form.name" maxlength="120" required /></div>
-        <div class="field"><label for="resource-category">类别</label><select id="resource-category" v-model="form.category"><option v-for="(label, key) in categories" :key="key" :value="key">{{ label }}</option></select></div>
-        <div class="field"><label for="resource-description">说明</label><textarea id="resource-description" v-model="form.description" maxlength="500" /></div>
-        <div class="actions"><button class="primary" :disabled="busy">保存</button><button type="button" @click="editing = false">取消</button></div>
-      </form>
-    </section>
-
-    <section v-if="bookingResource" class="card" style="margin-top: 18px">
-      <h2>预约 {{ bookingResource.name }}</h2>
-      <p class="notice">预约需经实验室负责人审批；结束时间与下一次预约的开始时间可以相同。</p>
-      <form @submit.prevent="saveBooking">
-        <div class="field"><label for="booking-start">开始时间</label><input id="booking-start" v-model="bookingForm.startAt" type="datetime-local" required /></div>
-        <div class="field"><label for="booking-end">结束时间</label><input id="booking-end" v-model="bookingForm.endAt" type="datetime-local" required /></div>
-        <div class="field"><label for="booking-purpose">用途</label><textarea id="booking-purpose" v-model="bookingForm.purpose" maxlength="500" /></div>
-        <div class="actions"><button class="primary" :disabled="busy">提交预约</button><button type="button" @click="bookingResource = null">取消</button></div>
-      </form>
-    </section>
-
     <section v-if="hasPermission('booking:read')" class="card" style="margin-top: 18px">
       <h2>预约记录</h2>
       <p class="muted">显示本人预约；实验室负责人还可查看和审批所属实验室的预约。</p>
       <div class="table-scroll" role="region" aria-label="预约记录" tabindex="0">
-      <table>
-        <thead><tr><th>资源</th><th>申请人</th><th>时间</th><th>用途</th><th>状态及审批意见</th><th>操作</th></tr></thead>
-        <tbody>
-          <tr v-for="booking in bookings" :key="booking.id">
-            <td>{{ resourceName(booking.resourceId) }}</td><td>{{ booking.applicantId === authState.user?.id ? '我' : `用户 #${booking.applicantId}` }}</td>
-            <td>{{ date(booking.startAt) }} — {{ date(booking.endAt) }}</td><td>{{ booking.purpose || '—' }}</td>
-            <td>{{ statuses[booking.status] }}<span v-if="booking.reviewReason">：{{ booking.reviewReason }}</span></td>
-            <td>
+      <table class="record-table" role="table">
+        <thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">资源</th><th scope="col" role="columnheader">申请人</th><th scope="col" role="columnheader">时间</th><th scope="col" role="columnheader">用途</th><th scope="col" role="columnheader">状态及审批意见</th><th scope="col" role="columnheader">操作</th></tr></thead>
+        <tbody role="rowgroup">
+          <tr role="row" v-for="booking in bookings" :key="booking.id">
+            <td role="cell" class="record-title">{{ resourceName(booking.resourceId) }}</td><td role="cell" data-label="申请人">{{ booking.applicantId === authState.user?.id ? '我' : `用户 #${booking.applicantId}` }}</td>
+            <td role="cell" data-label="时间">{{ date(booking.startAt) }} — {{ date(booking.endAt) }}</td><td role="cell" data-label="用途">{{ booking.purpose || '—' }}</td>
+            <td role="cell" data-label="状态及审批意见">
+              <div>
+                <span class="tag" :class="{ ok: booking.status === 'APPROVED', warn: booking.status === 'PENDING', off: booking.status === 'CANCELED' }">
+                  {{ statuses[booking.status] }}
+                </span>
+                <span v-if="booking.reviewReason">{{ booking.reviewReason }}</span>
+              </div>
+            </td>
+            <td role="cell" class="record-actions">
               <button v-if="hasPermission('booking:cancel') && booking.applicantId === authState.user?.id && ['PENDING', 'APPROVED'].includes(booking.status)" type="button" :disabled="busy" @click="cancel(booking)">取消预约</button>
               <template v-if="hasPermission('booking:review') && booking.applicantId !== authState.user?.id && booking.status === 'PENDING'">
                 <button type="button" class="primary" :disabled="busy" @click="review(booking, 'APPROVE')">通过</button>
@@ -208,7 +221,7 @@ onMounted(async () => {
               </template>
             </td>
           </tr>
-          <tr v-if="!bookings.length"><td colspan="6" class="muted">暂无预约记录</td></tr>
+          <tr role="row" v-if="!bookings.length"><td role="cell" colspan="6" class="muted">暂无预约记录</td></tr>
         </tbody>
       </table>
       </div>

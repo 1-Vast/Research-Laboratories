@@ -122,10 +122,13 @@ public class Project {
         touch(now);
     }
 
-    /** ACTIVE → CLOSING。是否有未验收任务由应用服务在事务内校验后调用。 */
+    /** ACTIVE → CLOSING。任务和成果条件由应用服务在事务内校验后调用。 */
     public void requestClose(String closeNote, Instant now) {
         requireStatus(ProjectStatus.ACTIVE, "只有进行中的项目可以申请结项");
-        this.closeNote = closeNote;
+        if (closeNote == null || closeNote.isBlank()) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "请填写结项说明");
+        }
+        this.closeNote = closeNote.strip();
         this.status = ProjectStatus.CLOSING;
         touch(now);
     }

@@ -207,7 +207,17 @@ status, body = call("POST", f"/reports/{report_id}/review", leader,
 check("审核周报 200", status, 200)
 check("APPROVED", body["data"]["status"], "APPROVED")
 
-print("== 17. 结项归档 ==")
+print("== 17. 成果审核与结项归档 ==")
+status, body = call("POST", f"/projects/{project_id}/artifacts", researcher,
+                    {"title": "演示成果", "type": "EXPERIMENT_REPORT", "description": "标定结果"})
+check("创建成果 201", status, 201)
+artifact_id = body["data"]["id"]
+status, body = call("POST", f"/artifacts/{artifact_id}/submit", researcher, {"version": 0})
+check("提交成果 200", status, 200)
+status, body = call("POST", f"/artifacts/{artifact_id}/review", leader,
+                    {"decision": "APPROVE", "version": 1})
+check("成果审核 200", status, 200)
+check("成果已发布", body["data"]["status"], "PUBLISHED")
 status, body = call("POST", f"/projects/{project_id}/close-request", leader,
                     {"closeNote": "全部交付", "version": 2})
 check("申请结项 200", status, 200)
