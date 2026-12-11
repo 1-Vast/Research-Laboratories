@@ -47,6 +47,12 @@ public class ReportRepositoryAdapter implements ReportRepository {
 
     @Override
     @Transactional
+    public Optional<Report> findByIdForUpdate(Long id) {
+        return reports.findByIdForUpdate(id).map(ResearchMapper::toDomain);
+    }
+
+    @Override
+    @Transactional
     public void delete(Report report) {
         if (report.id() != null) {
             reportTasks.deleteByReportId(report.id());

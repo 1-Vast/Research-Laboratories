@@ -2,6 +2,18 @@ package com.labflow;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jayway.jsonpath.JsonPath;
+import com.labflow.research.application.ProjectService;
+import com.labflow.research.application.ReportService;
+import com.labflow.research.application.TaskService;
+import com.labflow.research.application.command.CreateProjectCommand;
+import com.labflow.research.application.command.CreateReportCommand;
+import com.labflow.research.application.command.CreateTaskCommand;
+import com.labflow.research.application.command.ReviewProjectCommand;
+import com.labflow.research.application.command.UpdateReportCommand;
+import com.labflow.research.domain.Project;
+import com.labflow.research.domain.ReviewDecision;
+import com.labflow.shared.error.BusinessException;
+import com.labflow.shared.error.ErrorCode;
 import io.zonky.test.db.postgres.embedded.EmbeddedPostgres;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.DisplayName;
@@ -16,13 +28,25 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.io.IOException;
+import java.time.LocalDate;
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.awaitility.Awaitility.await;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -51,6 +75,18 @@ class PostgresApiTest {
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
+
+    @Autowired
+    private PlatformTransactionManager transactionManager;
+
+    @Autowired
+    private ProjectService projectService;
+
+    @Autowired
+    private TaskService taskService;
+
+    @Autowired
+    private ReportService reportService;
 
     @DynamicPropertySource
     static void postgresProperties(DynamicPropertyRegistry registry) throws IOException {
@@ -228,6 +264,132 @@ class PostgresApiTest {
                 "select count(*) from audit_events where action in ('auth.login', 'role.assignPermissions')",
                 Integer.class);
         assertThat(auditRows).isGreaterThanOrEqualTo(1);
+    }
+
+    @Test
+    @Transactional
+    void bookingListSupportsOptionalTimeFiltersAndScopesOnPostgres() throws Exception {
+        insertBooking("researcher_a", "First", "2027-07-01T09:00:00Z", "2027-07-01T10:00:00Z");
+        insertBooking("leader_demo", "Colleague", "2027-07-01T10:00:00Z", "2027-07-01T11:00:00Z");
+        insertBooking("researcher_a", "Second", "2027-07-01T11:00:00Z", "2027-07-01T12:00:00Z");
+        String applicant = login("researcher_a", DEMO_PASSWORD);
+        String pi = login("pi_demo", DEMO_PASSWORD);
+        String outsider = login("researcher_b", DEMO_PASSWORD);
+
+        mockMvc.perform(get("/api/v1/bookings").param("page", "1").param("size", "1")
+                        .header("Authorization", "Bearer " + applicant))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.total").value(2))
+                .andExpect(jsonPath("$.data.items[0].purpose").value("First"));
+
+        mockMvc.perform(get("/api/v1/bookings").param("from", "2027-07-01T10:00:00Z")
+                        .header("Authorization", "Bearer " + applicant))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.total").value(1))
+                .andExpect(jsonPath("$.data.items[0].purpose").value("Second"));
+
+        mockMvc.perform(get("/api/v1/bookings").param("to", "2027-07-01T11:00:00Z")
+                        .header("Authorization", "Bearer " + applicant))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.total").value(1))
+                .andExpect(jsonPath("$.data.items[0].purpose").value("First"));
+
+        mockMvc.perform(get("/api/v1/bookings")
+                        .param("from", "2027-07-01T10:30:00Z").param("to", "2027-07-01T11:30:00Z")
+                        .header("Authorization", "Bearer " + pi))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.total").value(2))
+                .andExpect(jsonPath("$.data.items[0].purpose").value("Colleague"))
+                .andExpect(jsonPath("$.data.items[1].purpose").value("Second"));
+
+        mockMvc.perform(get("/api/v1/bookings")
+                        .param("from", "2027-07-01T10:30:00Z").param("to", "2027-07-01T11:30:00Z")
+                        .header("Authorization", "Bearer " + outsider))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.total").value(0));
+    }
+
+    private void insertBooking(String username, String purpose, String start, String end) {
+        assertThat(jdbcTemplate.update("""
+                insert into resource_bookings
+                  (resource_id, lab_id, applicant_id, purpose, start_at, end_at, status, created_at, updated_at)
+                select r.id, r.lab_id, u.id, ?, ?, ?, 'PENDING', current_timestamp, current_timestamp
+                from lab_resources r cross join users u
+                where u.username = ?
+                """, purpose, OffsetDateTime.parse(start), OffsetDateTime.parse(end), username)).isEqualTo(1);
+    }
+
+    @Test
+    void reportUpdateAndTaskDeletionCannotDeadlockOnPostgres() throws Exception {
+        Long leader = jdbcTemplate.queryForObject("select id from users where username = 'leader_demo'", Long.class);
+        Project project = createActiveProject(leader);
+        ExecutorService worker = Executors.newSingleThreadExecutor();
+        try {
+            Long task = taskService.create(project.id(),
+                    new CreateTaskCommand(leader, "Task to delete", null, null, null), leader).id();
+            Long report = reportService.create(project.id(),
+                    new CreateReportCommand(LocalDate.of(2027, 6, 1), "Original", null, "Next", List.of(task)), leader).id();
+            TransactionTemplate transaction = new TransactionTemplate(transactionManager);
+            CompletableFuture<Integer> editorPid = new CompletableFuture<>();
+
+            Future<?> editor = transaction.execute(ignored -> {
+                jdbcTemplate.queryForObject("select id from tasks where id = ? for update", Long.class, task);
+                Integer deleterPid = jdbcTemplate.queryForObject("select pg_backend_pid()", Integer.class);
+                Future<?> pendingEdit = worker.submit(() -> transaction.executeWithoutResult(editorTransaction -> {
+                    editorPid.complete(jdbcTemplate.queryForObject("select pg_backend_pid()", Integer.class));
+                    reportService.update(report,
+                            new UpdateReportCommand("Edited", null, "Next", List.of(task), 0), leader);
+                }));
+
+                await().atMost(10, TimeUnit.SECONDS).until(() -> Boolean.TRUE.equals(jdbcTemplate.queryForObject(
+                        "select ? = any(pg_blocking_pids(?))", Boolean.class, deleterPid, editorPid.getNow(-1))));
+                taskService.delete(task, leader);
+                return pendingEdit;
+            });
+
+            assertThatThrownBy(() -> editor.get(15, TimeUnit.SECONDS))
+                    .hasCauseInstanceOf(BusinessException.class)
+                    .satisfies(failure -> assertThat(((BusinessException) failure.getCause()).code())
+                            .isEqualTo(ErrorCode.TASK_NOT_FOUND));
+            assertThat(reportService.get(report, leader).work()).isEqualTo("Original");
+            assertThat(reportService.taskIds(report, leader)).isEmpty();
+        } finally {
+            worker.shutdownNow();
+            worker.awaitTermination(15, TimeUnit.SECONDS);
+            jdbcTemplate.update("delete from projects where id = ?", project.id());
+        }
+    }
+
+    @Test
+    void reportUpdateCanRetainReplaceAndClearTaskLinksOnPostgres() {
+        Long leader = jdbcTemplate.queryForObject("select id from users where username = 'leader_demo'", Long.class);
+        Project project = createActiveProject(leader);
+        try {
+            Long first = taskService.create(project.id(), new CreateTaskCommand(leader, "First", null, null, null),
+                    leader).id();
+            Long second = taskService.create(project.id(), new CreateTaskCommand(leader, "Second", null, null, null),
+                    leader).id();
+            Long report = reportService.create(project.id(),
+                    new CreateReportCommand(LocalDate.of(2027, 6, 1), "Original", null, "Next", List.of(first)), leader).id();
+
+            reportService.update(report, new UpdateReportCommand("Retained", null, "Next", List.of(first), 0), leader);
+            assertThat(reportService.taskIds(report, leader)).containsExactly(first);
+            reportService.update(report, new UpdateReportCommand("Replaced", null, "Next", List.of(second), 1), leader);
+            assertThat(reportService.taskIds(report, leader)).containsExactly(second);
+            reportService.update(report, new UpdateReportCommand("Cleared", null, "Next", List.of(), 2), leader);
+            assertThat(reportService.taskIds(report, leader)).isEmpty();
+        } finally {
+            jdbcTemplate.update("delete from projects where id = ?", project.id());
+        }
+    }
+
+    private Project createActiveProject(Long leader) {
+        Long lab = jdbcTemplate.queryForObject("select id from labs where code = 'LAB-A'", Long.class);
+        Long pi = jdbcTemplate.queryForObject("select id from users where username = 'pi_demo'", Long.class);
+        Project project = projectService.create(new CreateProjectCommand(lab, "Report task links", null, null, null), leader);
+        Project pending = projectService.submit(project.id(), project.version(), leader);
+        return projectService.approve(project.id(), new ReviewProjectCommand(ReviewDecision.APPROVE, null,
+                pending.version()), pi);
     }
 
     private int count(String table) {

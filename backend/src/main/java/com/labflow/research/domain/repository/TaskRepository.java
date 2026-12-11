@@ -16,6 +16,8 @@ public interface TaskRepository {
 
     Optional<Task> findById(Long id);
 
+    Optional<Task> findByIdForUpdate(Long id);
+
     void delete(Task task);
 
     PageResult<Task> search(Long projectId, TaskStatus status, Long assigneeId, String keyword,

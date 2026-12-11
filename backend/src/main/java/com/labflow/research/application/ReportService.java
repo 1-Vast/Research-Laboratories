@@ -110,7 +110,7 @@ public class ReportService {
 
     @Transactional
     public Report update(Long id, UpdateReportCommand command, Long actorId) {
-        Report report = require(id);
+        Report report = requireForUpdate(id);
         assertAuthor(report, actorId);
         assertVersion(report, command.version());
         report.update(command.work(), command.blockers(), command.nextPlan(), Instant.now(clock));
@@ -122,7 +122,7 @@ public class ReportService {
 
     @Transactional
     public void delete(Long id, Long actorId) {
-        Report report = require(id);
+        Report report = requireForUpdate(id);
         assertAuthor(report, actorId);
         report.assertDeletable();
         reports.delete(report);
@@ -131,7 +131,7 @@ public class ReportService {
 
     @Transactional
     public Report submit(Long id, Integer version, Long actorId) {
-        Report report = require(id);
+        Report report = requireForUpdate(id);
         assertAuthor(report, actorId);
         assertVersion(report, version);
         report.submit(Instant.now(clock));
@@ -143,7 +143,7 @@ public class ReportService {
     /** 审核：项目负责人或实验室 PI 可执行，作者本人被领域层拒绝。 */
     @Transactional
     public Report review(Long id, ReviewReportCommand command, Long actorId) {
-        Report report = require(id);
+        Report report = requireForUpdate(id);
         Project project = requireProject(report.projectId());
         if (!project.isLeader(actorId) && !labScope.isPi(project.labId(), actorId)) {
             throw new BusinessException(ErrorCode.PROJECT_LEADER_REQUIRED, "只有项目负责人或实验室 PI 可以审核周报");
@@ -161,9 +161,10 @@ public class ReportService {
         if (taskIds == null) {
             return;
         }
-        List<Long> distinct = taskIds.stream().filter(Objects::nonNull).distinct().toList();
+        // Lock tasks before touching report_tasks, matching task deletion's cascade order.
+        List<Long> distinct = taskIds.stream().filter(Objects::nonNull).distinct().sorted().toList();
         for (Long taskId : distinct) {
-            Task task = tasks.findById(taskId)
+            Task task = tasks.findByIdForUpdate(taskId)
                     .orElseThrow(() -> new BusinessException(ErrorCode.TASK_NOT_FOUND, "关联任务不存在：" + taskId));
             if (!projectId.equals(task.projectId())) {
                 throw new BusinessException(ErrorCode.VALIDATION_FAILED, "只能关联同一项目下的任务");
@@ -192,6 +193,11 @@ public class ReportService {
             throw new BusinessException(ErrorCode.VERSION_CONFLICT,
                     "周报已被他人修改（当前版本 " + report.version() + "），请刷新后重试");
         }
+    }
+
+    private Report requireForUpdate(Long id) {
+        return reports.findByIdForUpdate(id)
+                .orElseThrow(() -> new BusinessException(ErrorCode.REPORT_NOT_FOUND));
     }
 
     private Report require(Long id) {

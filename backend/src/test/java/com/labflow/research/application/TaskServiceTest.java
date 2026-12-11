@@ -86,7 +86,7 @@ class TaskServiceTest {
 
     /** 只桩「查得到」：失败路径不写库，桩了保存会触发严格模式告警。 */
     private void givenTask(Task task) {
-        when(tasks.findById(TASK_ID)).thenReturn(Optional.of(task));
+        when(tasks.findByIdForUpdate(TASK_ID)).thenReturn(Optional.of(task));
     }
 
     /** 成功路径额外桩保存。 */
@@ -169,7 +169,7 @@ class TaskServiceTest {
     @Test
     @DisplayName("非负责人不能创建任务")
     void createRejectsNonLeader() {
-        when(projects.findById(PROJECT_ID)).thenReturn(Optional.of(project(ProjectStatus.ACTIVE)));
+        when(projects.findByIdForUpdate(PROJECT_ID)).thenReturn(Optional.of(project(ProjectStatus.ACTIVE)));
         assertThat(codeOf(() -> service.create(PROJECT_ID,
                 new CreateTaskCommand(ASSIGNEE_ID, "任务", null, null, null), ASSIGNEE_ID)))
                 .isEqualTo(ErrorCode.PROJECT_LEADER_REQUIRED);
@@ -178,7 +178,7 @@ class TaskServiceTest {
     @Test
     @DisplayName("草稿项目不能创建任务")
     void createRejectsDraftProject() {
-        when(projects.findById(PROJECT_ID)).thenReturn(Optional.of(project(ProjectStatus.DRAFT)));
+        when(projects.findByIdForUpdate(PROJECT_ID)).thenReturn(Optional.of(project(ProjectStatus.DRAFT)));
         assertThat(codeOf(() -> service.create(PROJECT_ID,
                 new CreateTaskCommand(ASSIGNEE_ID, "任务", null, null, null), LEADER_ID)))
                 .isEqualTo(ErrorCode.INVALID_STATE_TRANSITION);
@@ -187,7 +187,7 @@ class TaskServiceTest {
     @Test
     @DisplayName("受派人必须是项目成员")
     void createRejectsNonMemberAssignee() {
-        when(projects.findById(PROJECT_ID)).thenReturn(Optional.of(project(ProjectStatus.ACTIVE)));
+        when(projects.findByIdForUpdate(PROJECT_ID)).thenReturn(Optional.of(project(ProjectStatus.ACTIVE)));
         when(members.isActiveMember(PROJECT_ID, OUTSIDER_ID)).thenReturn(false);
         assertThat(codeOf(() -> service.create(PROJECT_ID,
                 new CreateTaskCommand(OUTSIDER_ID, "任务", null, null, null), LEADER_ID)))
@@ -197,7 +197,7 @@ class TaskServiceTest {
     @Test
     @DisplayName("创建任务默认优先级为 NORMAL，并记审计")
     void createDefaultsPriority() {
-        when(projects.findById(PROJECT_ID)).thenReturn(Optional.of(project(ProjectStatus.ACTIVE)));
+        when(projects.findByIdForUpdate(PROJECT_ID)).thenReturn(Optional.of(project(ProjectStatus.ACTIVE)));
         when(members.isActiveMember(PROJECT_ID, ASSIGNEE_ID)).thenReturn(true);
         when(tasks.save(any(Task.class))).thenAnswer(inv -> inv.getArgument(0));
 

@@ -46,6 +46,12 @@ public class TaskRepositoryAdapter implements TaskRepository {
 
     @Override
     @Transactional
+    public Optional<Task> findByIdForUpdate(Long id) {
+        return tasks.findByIdForUpdate(id).map(ResearchMapper::toDomain);
+    }
+
+    @Override
+    @Transactional
     public void delete(Task task) {
         if (task.id() != null) {
             tasks.deleteById(task.id());

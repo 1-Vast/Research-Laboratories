@@ -72,8 +72,12 @@ jobs:
       - uses: actions/checkout@v4
       - name: 生成临时配置
         run: |
-          echo "DB_PASSWORD=$(openssl rand -hex 24)" >> "$GITHUB_ENV"
-          echo "JWT_SIGNING_KEY=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+          db_password=$(openssl rand -hex 24)
+          signing_key=$(openssl rand -hex 32)
+          echo "::add-mask::$db_password"
+          echo "::add-mask::$signing_key"
+          echo "DB_PASSWORD=$db_password" >> "$GITHUB_ENV"
+          echo "JWT_SIGNING_KEY=$signing_key" >> "$GITHUB_ENV"
       - name: 构建并启动
         run: docker compose up -d --build
       - name: 验证页面与后端

@@ -20,7 +20,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
 import java.time.Instant;
-import java.util.List;
 import java.util.Set;
 
 /**
@@ -72,8 +71,7 @@ public class BookingService {
 
     @Transactional
     public ResourceBooking create(CreateBookingCommand command, Long actorId) {
-        LabResource resource = resources.findById(command.resourceId())
-                .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND));
+        LabResource resource = lockResource(command.resourceId());
         if (!labScope.isMember(resource.labId(), actorId)) {
             throw new BusinessException(ErrorCode.LAB_SCOPE_FORBIDDEN, "只能预约自己所属实验室的资源");
         }
@@ -91,8 +89,10 @@ public class BookingService {
      */
     @Transactional
     public ResourceBooking cancel(Long id, Integer version, Long actorId) {
-        ResourceBooking booking = require(id);
-        lockResource(booking.resourceId());
+        ResourceBooking booking = requireAfterLockingResource(id);
+        if (!booking.isApplicant(actorId)) {
+            throw new BusinessException(ErrorCode.BOOKING_APPLICANT_REQUIRED);
+        }
         assertVersion(booking.version(), version);
         booking.cancel(actorId, Instant.now(clock));
         ResourceBooking saved = bookings.save(booking);
@@ -103,9 +103,7 @@ public class BookingService {
 
     @Transactional
     public ResourceBooking review(Long id, ReviewBookingCommand command, Long actorId) {
-        ResourceBooking booking = require(id);
-        // 先锁资源行：同一资源的并发审批在此排队，之后的冲突判定才可信
-        lockResource(booking.resourceId());
+        ResourceBooking booking = requireAfterLockingResource(id);
         if (!labScope.isPi(booking.labId(), actorId)) {
             throw new BusinessException(ErrorCode.LAB_SCOPE_FORBIDDEN, "只有该实验室的 PI 可以审批预约");
         }
@@ -129,8 +127,16 @@ public class BookingService {
         return saved;
     }
 
-    private void lockResource(Long resourceId) {
-        resources.findByIdForUpdate(resourceId)
+    private ResourceBooking requireAfterLockingResource(Long bookingId) {
+        // Resolve the resource without caching booking state before acquiring its lock.
+        Long resourceId = bookings.findResourceId(bookingId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.BOOKING_NOT_FOUND));
+        lockResource(resourceId);
+        return require(bookingId);
+    }
+
+    private LabResource lockResource(Long resourceId) {
+        return resources.findByIdForUpdate(resourceId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND));
     }
 

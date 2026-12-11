@@ -235,6 +235,14 @@ class BookingApiTest extends ApiTestSupport {
                         .content(json(Map.of("version", 42))))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("VERSION_CONFLICT"));
+
+        String otherResearcher = login(RESEARCHER_B, DEMO_PASSWORD);
+        mockMvc.perform(post("/api/v1/bookings/" + booking + "/cancel")
+                        .header("Authorization", "Bearer " + otherResearcher)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("version", 42))))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("BOOKING_APPLICANT_REQUIRED"));
     }
 
     @Test
