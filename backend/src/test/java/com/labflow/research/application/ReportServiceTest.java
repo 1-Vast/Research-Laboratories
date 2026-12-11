@@ -85,7 +85,7 @@ class ReportServiceTest {
     }
 
     private void givenReport(Report report) {
-        when(reports.findById(REPORT_ID)).thenReturn(Optional.of(report));
+        when(reports.findByIdForUpdate(REPORT_ID)).thenReturn(Optional.of(report));
     }
 
     private void givenSavable() {
@@ -140,7 +140,7 @@ class ReportServiceTest {
     @Test
     @DisplayName("非成员不能读周报详情")
     void getRejectsOutsider() {
-        givenReport(report(ReportStatus.DRAFT, 0));
+        when(reports.findById(REPORT_ID)).thenReturn(Optional.of(report(ReportStatus.DRAFT, 0)));
         when(projects.findById(PROJECT_ID)).thenReturn(Optional.of(project()));
         when(members.isActiveMember(PROJECT_ID, OUTSIDER_ID)).thenReturn(false);
         when(labScope.isPi(LAB_ID, OUTSIDER_ID)).thenReturn(false);
@@ -151,7 +151,7 @@ class ReportServiceTest {
     @Test
     @DisplayName("关联任务列表读取同样走作用域")
     void taskIdsRequireScope() {
-        givenReport(report(ReportStatus.DRAFT, 0));
+        when(reports.findById(REPORT_ID)).thenReturn(Optional.of(report(ReportStatus.DRAFT, 0)));
         when(projects.findById(PROJECT_ID)).thenReturn(Optional.of(project()));
         when(members.isActiveMember(PROJECT_ID, AUTHOR_ID)).thenReturn(true);
         when(reports.findTaskIds(REPORT_ID)).thenReturn(List.of(7L));
@@ -204,7 +204,7 @@ class ReportServiceTest {
         when(members.isActiveMember(PROJECT_ID, AUTHOR_ID)).thenReturn(true);
         when(reports.existsWeek(PROJECT_ID, AUTHOR_ID, WEEK)).thenReturn(false);
         givenSavable();
-        when(tasks.findById(7L)).thenReturn(Optional.empty());
+        when(tasks.findByIdForUpdate(7L)).thenReturn(Optional.empty());
 
         assertThat(codeOf(() -> service.create(PROJECT_ID,
                 new CreateReportCommand(WEEK, "工作", null, null, List.of(7L)), AUTHOR_ID)))
@@ -218,7 +218,7 @@ class ReportServiceTest {
         when(members.isActiveMember(PROJECT_ID, AUTHOR_ID)).thenReturn(true);
         when(reports.existsWeek(PROJECT_ID, AUTHOR_ID, WEEK)).thenReturn(false);
         givenSavable();
-        when(tasks.findById(7L)).thenReturn(Optional.of(Task.restore(7L, 999L, AUTHOR_ID, "别人的任务", null,
+        when(tasks.findByIdForUpdate(7L)).thenReturn(Optional.of(Task.restore(7L, 999L, AUTHOR_ID, "别人的任务", null,
                 TaskStatus.TODO, com.labflow.research.domain.Priority.NORMAL, null, null, 0, NOW, NOW)));
 
         assertThat(codeOf(() -> service.create(PROJECT_ID,

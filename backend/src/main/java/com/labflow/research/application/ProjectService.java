@@ -124,7 +124,7 @@ public class ProjectService {
 
     @Transactional
     public Project update(Long id, UpdateProjectCommand command, Long actorId) {
-        Project project = require(id);
+        Project project = requireForUpdate(id);
         scope.assertLeader(project, actorId);
         scope.assertVersion(project, command.version());
         project.updateBasicInfo(command.name(), command.objective(), command.plannedStart(),
@@ -136,7 +136,7 @@ public class ProjectService {
 
     @Transactional
     public void delete(Long id, Long actorId) {
-        Project project = require(id);
+        Project project = requireForUpdate(id);
         scope.assertLeader(project, actorId);
         project.assertDeletable();
         projects.delete(project);
@@ -145,7 +145,7 @@ public class ProjectService {
 
     @Transactional
     public Project submit(Long id, Integer version, Long actorId) {
-        Project project = require(id);
+        Project project = requireForUpdate(id);
         scope.assertLeader(project, actorId);
         scope.assertVersion(project, version);
         project.submit(Instant.now(clock));
@@ -156,7 +156,7 @@ public class ProjectService {
 
     @Transactional
     public Project approve(Long id, ReviewProjectCommand command, Long actorId) {
-        Project project = require(id);
+        Project project = requireForUpdate(id);
         scope.assertLabPi(project, actorId);
         scope.assertVersion(project, command.version());
         Instant now = Instant.now(clock);
@@ -170,7 +170,7 @@ public class ProjectService {
 
     @Transactional
     public Project reject(Long id, ReviewProjectCommand command, Long actorId) {
-        Project project = require(id);
+        Project project = requireForUpdate(id);
         scope.assertLabPi(project, actorId);
         scope.assertVersion(project, command.version());
         Instant now = Instant.now(clock);
@@ -185,7 +185,7 @@ public class ProjectService {
     /** 被驳回的项目由负责人改回草稿，保留原有审批轨迹。 */
     @Transactional
     public Project reopen(Long id, Integer version, Long actorId) {
-        Project project = require(id);
+        Project project = requireForUpdate(id);
         scope.assertLeader(project, actorId);
         scope.assertVersion(project, version);
         project.reopen(Instant.now(clock));
@@ -196,7 +196,7 @@ public class ProjectService {
 
     @Transactional
     public Project requestClose(Long id, CloseProjectCommand command, Long actorId) {
-        Project project = require(id);
+        Project project = requireForUpdate(id);
         scope.assertLeader(project, actorId);
         scope.assertVersion(project, command.version());
         project.assertActiveForTask();
@@ -211,7 +211,7 @@ public class ProjectService {
 
     @Transactional
     public Project approveClose(Long id, ReviewProjectCommand command, Long actorId) {
-        Project project = require(id);
+        Project project = requireForUpdate(id);
         scope.assertLabPi(project, actorId);
         scope.assertVersion(project, command.version());
         Instant now = Instant.now(clock);
@@ -225,7 +225,7 @@ public class ProjectService {
 
     @Transactional
     public Project rejectClose(Long id, ReviewProjectCommand command, Long actorId) {
-        Project project = require(id);
+        Project project = requireForUpdate(id);
         scope.assertLabPi(project, actorId);
         scope.assertVersion(project, command.version());
         Instant now = Instant.now(clock);
@@ -239,7 +239,7 @@ public class ProjectService {
 
     @Transactional
     public ProjectMember addMember(Long id, Long userId, ProjectMember.Type type, Long actorId) {
-        Project project = require(id);
+        Project project = requireForUpdate(id);
         scope.assertLeader(project, actorId);
         project.assertMemberManageable();
         if (!users.existsEnabled(userId)) {
@@ -259,7 +259,7 @@ public class ProjectService {
 
     @Transactional
     public void removeMember(Long id, Long userId, Long actorId) {
-        Project project = require(id);
+        Project project = requireForUpdate(id);
         scope.assertLeader(project, actorId);
         project.assertMemberManageable();
         if (project.isLeader(userId)) {
@@ -271,6 +271,11 @@ public class ProjectService {
         members.deactivateMember(id, userId);
         audit.record(actorId, "project.member.remove", "project", id, AuditRecorder.RESULT_SUCCESS,
                 "userId=" + userId);
+    }
+
+    private Project requireForUpdate(Long id) {
+        return projects.findByIdForUpdate(id)
+                .orElseThrow(() -> new BusinessException(ErrorCode.PROJECT_NOT_FOUND));
     }
 
     private Project require(Long id) {

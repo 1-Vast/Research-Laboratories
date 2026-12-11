@@ -85,7 +85,7 @@ public class ResourceService {
 
     @Transactional
     public LabResource update(Long id, UpdateResourceCommand command, Long actorId) {
-        LabResource resource = require(id);
+        LabResource resource = requireForUpdate(id);
         assertLabPi(resource.labId(), actorId);
         assertVersion(resource.version(), command.version());
         if (resources.existsNameInLab(resource.labId(), command.name(), id)) {
@@ -105,7 +105,7 @@ public class ResourceService {
      */
     @Transactional
     public LabResource changeEnabled(Long id, boolean enabled, Integer version, Long actorId) {
-        LabResource resource = require(id);
+        LabResource resource = requireForUpdate(id);
         assertLabPi(resource.labId(), actorId);
         assertVersion(resource.version(), version);
         resource.changeEnabled(enabled, Instant.now(clock));
@@ -126,6 +126,11 @@ public class ResourceService {
             throw new BusinessException(ErrorCode.VERSION_CONFLICT,
                     "资源已被他人修改（当前版本 " + actual + "），请刷新后重试");
         }
+    }
+
+    private LabResource requireForUpdate(Long id) {
+        return resources.findByIdForUpdate(id)
+                .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND));
     }
 
     private LabResource require(Long id) {

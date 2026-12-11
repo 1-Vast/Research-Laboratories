@@ -1,15 +1,22 @@
 package com.labflow.research.infrastructure.persistence;
 
 import com.labflow.research.domain.ReportStatus;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.time.LocalDate;
+import java.util.Optional;
 
 public interface ReportJpaRepository extends JpaRepository<ReportJpaEntity, Long> {
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select r from ReportJpaEntity r where r.id = :id")
+    Optional<ReportJpaEntity> findByIdForUpdate(@Param("id") Long id);
 
     @Query("""
             select r from ReportJpaEntity r

@@ -87,7 +87,9 @@ public class TaskService {
 
     @Transactional
     public Task create(Long projectId, CreateTaskCommand command, Long actorId) {
-        Project project = requireProject(projectId);
+        // Share the project lock with requestClose, which checks for open tasks.
+        Project project = projects.findByIdForUpdate(projectId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.PROJECT_NOT_FOUND));
         scope.assertLeader(project, actorId);
         project.assertActiveForTask();
         if (!members.isActiveMember(projectId, command.assigneeId())) {
@@ -122,7 +124,7 @@ public class TaskService {
     /** 开始任务：只有受派人本人可以操作，领域层再校验一次状态。 */
     @Transactional
     public Task start(Long taskId, Integer version, Long actorId) {
-        Task task = requireTask(taskId);
+        Task task = requireTaskForUpdate(taskId);
         Project project = requireProject(task.projectId());
         scope.assertCanRead(project, actorId);
         project.assertActiveForTask();
@@ -135,7 +137,7 @@ public class TaskService {
 
     @Transactional
     public Task submit(Long taskId, SubmitTaskCommand command, Long actorId) {
-        Task task = requireTask(taskId);
+        Task task = requireTaskForUpdate(taskId);
         Project project = requireProject(task.projectId());
         scope.assertCanRead(project, actorId);
         project.assertActiveForTask();
@@ -153,7 +155,7 @@ public class TaskService {
     /** 验收：负责人执行，领域层禁止自审；同时把最近一次交付快照标记为已审核。 */
     @Transactional
     public Task review(Long taskId, ReviewTaskCommand command, Long actorId) {
-        Task task = requireTask(taskId);
+        Task task = requireTaskForUpdate(taskId);
         Project project = requireProject(task.projectId());
         scope.assertLeader(project, actorId);
         assertVersion(task, command.version());
@@ -191,7 +193,7 @@ public class TaskService {
 
     /** 修改 / 删除 / 取消：必须是项目负责人。 */
     private Task loadManageable(Long taskId, Long actorId) {
-        Task task = requireTask(taskId);
+        Task task = requireTaskForUpdate(taskId);
         scope.assertLeader(requireProject(task.projectId()), actorId);
         return task;
     }
@@ -201,6 +203,11 @@ public class TaskService {
             throw new BusinessException(ErrorCode.VERSION_CONFLICT,
                     "任务已被他人修改（当前版本 " + task.version() + "），请刷新后重试");
         }
+    }
+
+    private Task requireTaskForUpdate(Long taskId) {
+        return tasks.findByIdForUpdate(taskId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.TASK_NOT_FOUND));
     }
 
     private Task requireTask(Long taskId) {

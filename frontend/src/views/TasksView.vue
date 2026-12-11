@@ -182,6 +182,7 @@ onMounted(async () => {
         <span class="muted">共 {{ total }} 条</span>
       </div>
 
+      <div class="table-scroll" role="region" aria-label="任务列表" tabindex="0">
       <table>
         <thead>
           <tr>
@@ -244,6 +245,7 @@ onMounted(async () => {
           </tr>
         </tbody>
       </table>
+      </div>
 
       <div class="actions">
         <button type="button" :disabled="page <= 1 || loading" @click="prevPage">上一页</button>

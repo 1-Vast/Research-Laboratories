@@ -46,6 +46,12 @@ public class ProjectRepositoryAdapter implements ProjectRepository {
 
     @Override
     @Transactional
+    public Optional<Project> findByIdForUpdate(Long id) {
+        return projects.findByIdForUpdate(id).map(ResearchMapper::toDomain);
+    }
+
+    @Override
+    @Transactional
     public void delete(Project project) {
         if (project.id() != null) {
             projects.deleteById(project.id());

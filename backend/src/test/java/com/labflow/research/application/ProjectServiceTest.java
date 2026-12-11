@@ -85,7 +85,7 @@ class ProjectServiceTest {
 
     /** 只桩「查得到」，不桩保存：失败路径不应该触发写库，否则严格模式会报多余桩。 */
     private void givenExisting(Project project) {
-        when(projects.findById(project.id())).thenReturn(Optional.of(project));
+        when(projects.findByIdForUpdate(project.id())).thenReturn(Optional.of(project));
     }
 
     /** 成功路径额外桩保存，回写传入的聚合。 */
@@ -174,7 +174,7 @@ class ProjectServiceTest {
     @Test
     @DisplayName("非成员读取详情被拒")
     void getRejectsOutsider() {
-        givenExisting(project(1L, ProjectStatus.ACTIVE));
+        when(projects.findById(1L)).thenReturn(Optional.of(project(1L, ProjectStatus.ACTIVE)));
         when(members.isActiveMember(1L, MEMBER_ID)).thenReturn(false);
         when(labScope.isPi(LAB_ID, MEMBER_ID)).thenReturn(false);
         assertThat(codeOf(() -> service.get(1L, MEMBER_ID))).isEqualTo(ErrorCode.PROJECT_MEMBER_REQUIRED);

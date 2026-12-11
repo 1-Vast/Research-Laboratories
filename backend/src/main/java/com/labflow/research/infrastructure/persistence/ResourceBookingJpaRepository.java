@@ -10,8 +10,12 @@ import org.springframework.data.repository.query.Param;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
+import java.util.Optional;
 
 public interface ResourceBookingJpaRepository extends JpaRepository<ResourceBookingJpaEntity, Long> {
+
+    @Query("select b.resourceId from ResourceBookingJpaEntity b where b.id = :id")
+    Optional<Long> findResourceId(@Param("id") Long id);
 
     /**
      * 作用域过滤：本人预约，或本人担任 PI 的实验室下的预约。
@@ -23,8 +27,8 @@ public interface ResourceBookingJpaRepository extends JpaRepository<ResourceBook
               and (:resourceId is null or b.resourceId = :resourceId)
               and (:labId is null or b.labId = :labId)
               and (:status is null or b.status = :status)
-              and (:from is null or b.endAt > :from)
-              and (:to is null or b.startAt < :to)
+              and (cast(:from as Instant) is null or b.endAt > :from)
+              and (cast(:to as Instant) is null or b.startAt < :to)
             """)
     Page<ResourceBookingJpaEntity> searchScoped(@Param("actorId") Long actorId,
                                                 @Param("piLabIds") List<Long> piLabIds,

@@ -47,6 +47,11 @@ public class BookingRepositoryAdapter implements BookingRepository {
     }
 
     @Override
+    public Optional<Long> findResourceId(Long id) {
+        return bookings.findResourceId(id);
+    }
+
+    @Override
     public PageResult<ResourceBooking> search(Long actorId, List<Long> piLabIds, Long resourceId, Long labId,
                                               BookingStatus status, Instant from, Instant to,
                                               int page, int size, SortSpec sort) {

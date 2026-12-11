@@ -15,6 +15,8 @@ public interface ProjectRepository {
 
     Optional<Project> findById(Long id);
 
+    Optional<Project> findByIdForUpdate(Long id);
+
     void delete(Project project);
 
     /**

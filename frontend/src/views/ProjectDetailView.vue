@@ -219,6 +219,7 @@ onMounted(load)
 
       <section class="card">
         <h2>项目成员</h2>
+        <div class="table-scroll" role="region" aria-label="项目成员" tabindex="0">
         <table>
           <thead>
             <tr>
@@ -249,6 +250,7 @@ onMounted(load)
             </tr>
           </tbody>
         </table>
+        </div>
 
         <form v-if="canManageMembers" class="inline-form" style="margin-top: 12px" @submit.prevent="addMember">
           <div class="field">

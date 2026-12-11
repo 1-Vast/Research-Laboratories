@@ -17,6 +17,8 @@ public interface ReportRepository {
 
     Optional<Report> findById(Long id);
 
+    Optional<Report> findByIdForUpdate(Long id);
+
     void delete(Report report);
 
     PageResult<Report> search(Long projectId, Long authorId, ReportStatus status,

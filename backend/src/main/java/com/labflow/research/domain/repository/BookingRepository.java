@@ -16,6 +16,8 @@ public interface BookingRepository {
 
     Optional<ResourceBooking> findById(Long id);
 
+    Optional<Long> findResourceId(Long id);
+
     /**
      * 作用域内的预约列表：本人的预约，或本人担任 PI 的实验室下的预约。
      * 普通科研人员看不到同事的预约内容，避免「谁在什么时候用什么机器」成为可枚举信息。

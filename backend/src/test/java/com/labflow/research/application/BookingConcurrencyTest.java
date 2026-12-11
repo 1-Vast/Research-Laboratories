@@ -5,6 +5,7 @@ import com.labflow.research.application.command.ReviewBookingCommand;
 import com.labflow.research.domain.BookingStatus;
 import com.labflow.research.domain.ResourceBooking;
 import com.labflow.research.domain.ReviewDecision;
+import com.labflow.research.infrastructure.persistence.ResourceRepositoryAdapter;
 import com.labflow.shared.error.BusinessException;
 import com.labflow.shared.error.ErrorCode;
 import org.junit.jupiter.api.DisplayName;
@@ -13,16 +14,19 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
 import java.time.Instant;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.doAnswer;
 
 /**
  * 并发审批测试：两个线程同时批准同一资源的「重叠时段」，必须只有一个成功。
@@ -44,6 +48,9 @@ class BookingConcurrencyTest {
     @Autowired
     private JdbcTemplate jdbc;
 
+    @MockitoSpyBean
+    private ResourceRepositoryAdapter resourceRows;
+
     private long userId(String username) {
         return jdbc.queryForObject("select id from users where username = ?", Long.class, username);
     }
@@ -58,12 +65,7 @@ class BookingConcurrencyTest {
         long labA = labId("LAB-A");
         long piId = userId("pi_demo");
         long applicantId = userId("researcher_a");
-        String name = "并发资源-" + UUID.randomUUID().toString().substring(0, 8);
-        jdbc.update("insert into lab_resources (lab_id, name, category, description, enabled, version, created_by,"
-                        + " created_at, updated_at) values (?, ?, 'GPU', '并发测试资源', TRUE, 0, ?,"
-                        + " CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)",
-                labA, name, piId);
-        long resourceId = jdbc.queryForObject("select id from lab_resources where name = ?", Long.class, name);
+        long resourceId = createResource(labA, piId);
 
         ResourceBooking first = bookingService.create(new CreateBookingCommand(resourceId,
                 Instant.parse("2027-07-01T09:00:00Z"), Instant.parse("2027-07-01T12:00:00Z"), "并发一号"), applicantId);
@@ -99,6 +101,48 @@ class BookingConcurrencyTest {
         assertThat(approved).as("数据库里该资源只能有一条已批准预约").isEqualTo(1);
         assertThat(bookingService.get(second.id(), applicantId).status())
                 .isIn(BookingStatus.PENDING, BookingStatus.APPROVED);
+    }
+
+    @Test
+    void concurrentApprovalsOfOneBookingRejectTheStaleVersion() throws Exception {
+        long piId = userId("pi_demo");
+        long applicantId = userId("researcher_a");
+        long resourceId = createResource(labId("LAB-A"), piId);
+        ResourceBooking booking = bookingService.create(new CreateBookingCommand(resourceId,
+                Instant.parse("2027-07-02T09:00:00Z"), Instant.parse("2027-07-02T12:00:00Z"), "same booking"), applicantId);
+
+        // Both transactions reach the resource lock before either can take it.
+        CyclicBarrier beforeResourceLock = new CyclicBarrier(2);
+        doAnswer(call -> {
+            beforeResourceLock.await(10, TimeUnit.SECONDS);
+            return call.callRealMethod();
+        }).when(resourceRows).findByIdForUpdate(resourceId);
+
+        CountDownLatch start = new CountDownLatch(0);
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            Future<Throwable> first = pool.submit(() -> approveAfter(start, booking.id(), piId));
+            Future<Throwable> second = pool.submit(() -> approveAfter(start, booking.id(), piId));
+            Throwable firstError = first.get(30, TimeUnit.SECONDS);
+            Throwable secondError = second.get(30, TimeUnit.SECONDS);
+            assertThat(new Throwable[] {firstError, secondError}).containsNull();
+            assertThat(firstError == null ? secondError : firstError)
+                    .isInstanceOfSatisfying(BusinessException.class,
+                            failure -> assertThat(failure.code()).isEqualTo(ErrorCode.VERSION_CONFLICT));
+        } finally {
+            pool.shutdownNow();
+        }
+
+        assertThat(bookingService.get(booking.id(), applicantId).version()).isEqualTo(1);
+    }
+
+    private long createResource(long labA, long piId) {
+        String name = "并发资源-" + UUID.randomUUID().toString().substring(0, 8);
+        jdbc.update("insert into lab_resources (lab_id, name, category, description, enabled, version, created_by,"
+                        + " created_at, updated_at) values (?, ?, 'GPU', '并发测试资源', TRUE, 0, ?,"
+                        + " CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)",
+                labA, name, piId);
+        return jdbc.queryForObject("select id from lab_resources where name = ?", Long.class, name);
     }
 
     private Throwable approveAfter(CountDownLatch start, long bookingId, long piId) {
