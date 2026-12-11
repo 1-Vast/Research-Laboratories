@@ -25,11 +25,8 @@ import java.util.Set;
 /**
  * 资源预约用例：申请、审批、取消、查询。
  *
- * <p>并发一致性是本类的核心：审批和取消都会先 {@code SELECT ... FOR UPDATE} 锁住资源行，
- * 再读该资源已批准的区间。同一资源的并发审批因此在数据库层排队，
- * 「两个请求各自查到无冲突 → 双双通过」不可能发生；两个不同资源的审批互不阻塞。</p>
- *
- * <p>锁顺序固定为「资源行 → 预约行」，审批与取消都遵守，避免反向加锁造成死锁。</p>
+ * <p>预约写入统一按「实验室行 → 资源行 → 预约写入」的顺序加锁。
+ * 实验室行锁与实验室成员维护共用，资源行锁保护时段查重及释放。</p>
  */
 @Service
 public class BookingService {
@@ -71,7 +68,7 @@ public class BookingService {
 
     @Transactional
     public ResourceBooking create(CreateBookingCommand command, Long actorId) {
-        LabResource resource = lockResource(command.resourceId());
+        LabResource resource = lockLabAndResource(command.resourceId());
         if (!labScope.isMember(resource.labId(), actorId)) {
             throw new BusinessException(ErrorCode.LAB_SCOPE_FORBIDDEN, "只能预约自己所属实验室的资源");
         }
@@ -84,12 +81,12 @@ public class BookingService {
     }
 
     /**
-     * 取消预约。已批准的预约取消后时段立刻释放，因此这里同样先锁资源行，
+     * 取消预约。已批准的预约取消后时段立刻释放，因此这里同样锁定资源行，
      * 让「释放」与「审批占用」在同一把锁上排队，不会出现「刚取消的时段被并发判成仍占用」。
      */
     @Transactional
     public ResourceBooking cancel(Long id, Integer version, Long actorId) {
-        ResourceBooking booking = requireAfterLockingResource(id);
+        ResourceBooking booking = requireAfterLockingLabAndResource(id);
         if (!booking.isApplicant(actorId)) {
             throw new BusinessException(ErrorCode.BOOKING_APPLICANT_REQUIRED);
         }
@@ -103,13 +100,16 @@ public class BookingService {
 
     @Transactional
     public ResourceBooking review(Long id, ReviewBookingCommand command, Long actorId) {
-        ResourceBooking booking = requireAfterLockingResource(id);
+        ResourceBooking booking = requireAfterLockingLabAndResource(id);
         if (!labScope.isPi(booking.labId(), actorId)) {
             throw new BusinessException(ErrorCode.LAB_SCOPE_FORBIDDEN, "只有该实验室的 PI 可以审批预约");
         }
         assertVersion(booking.version(), command.version());
         Instant now = Instant.now(clock);
         if (command.decision() == ReviewDecision.APPROVE) {
+            if (booking.status() == BookingStatus.PENDING && !labScope.isMember(booking.labId(), booking.applicantId())) {
+                throw new BusinessException(ErrorCode.LAB_SCOPE_FORBIDDEN, "申请人已不属于该实验室，无法批准预约");
+            }
             BookingWindow window = booking.window();
             if (bookings.existsApprovedOverlap(booking.resourceId(), window.startAt(), window.endAt(),
                     booking.id())) {
@@ -127,15 +127,18 @@ public class BookingService {
         return saved;
     }
 
-    private ResourceBooking requireAfterLockingResource(Long bookingId) {
-        // Resolve the resource without caching booking state before acquiring its lock.
+    private ResourceBooking requireAfterLockingLabAndResource(Long bookingId) {
+        // Resolve immutable parent IDs without caching resource or booking state before acquiring locks.
         Long resourceId = bookings.findResourceId(bookingId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.BOOKING_NOT_FOUND));
-        lockResource(resourceId);
+        lockLabAndResource(resourceId);
         return require(bookingId);
     }
 
-    private LabResource lockResource(Long resourceId) {
+    private LabResource lockLabAndResource(Long resourceId) {
+        Long labId = resources.findLabId(resourceId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND));
+        labScope.lockLab(labId);
         return resources.findByIdForUpdate(resourceId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND));
     }

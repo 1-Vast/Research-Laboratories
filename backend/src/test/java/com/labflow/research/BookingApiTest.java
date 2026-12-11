@@ -13,6 +13,7 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
 
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -85,6 +86,46 @@ class BookingApiTest extends ApiTestSupport {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(json(body)))
                 .andExpect(status().isOk());
+    }
+
+    @Test
+    void formerLabMemberCannotReceiveNewApprovalButCanCancelExistingBookings() throws Exception {
+        String admin = loginAsAdmin();
+        String pi = login(PI, DEMO_PASSWORD);
+        String researcher = login(RESEARCHER_A, DEMO_PASSWORD);
+        String code = uniqueName("VERIFY-BOOK");
+        MvcResult registered = postJsonWithToken("/api/v1/labs", Map.of("code", code, "name", code), admin)
+                .andExpect(status().isCreated()).andReturn();
+        Number lab = JsonPath.read(registered.getResponse().getContentAsString(), "$.data.id");
+        long labId = lab.longValue();
+        long applicantId = userId(RESEARCHER_A);
+        long piId = userId(PI);
+        jdbc.update("""
+                insert into lab_members (lab_id, user_id, member_type, joined_at)
+                values (?, ?, 'PI', current_timestamp), (?, ?, 'MEMBER', current_timestamp)
+                """, labId, piId, labId, applicantId);
+        long resourceId = newResource(labId, uniqueName("退出预约"));
+        long pending = book(researcher, resourceId, "2027-04-08T09:00:00Z", "2027-04-08T10:00:00Z");
+        long approved = book(researcher, resourceId, "2027-04-08T10:00:00Z", "2027-04-08T11:00:00Z");
+        long rejected = book(researcher, resourceId, "2027-04-08T11:00:00Z", "2027-04-08T12:00:00Z");
+        approve(pi, approved, "APPROVE", null, 0);
+
+        mockMvc.perform(delete("/api/v1/labs/" + labId + "/members/" + applicantId)
+                        .header("Authorization", "Bearer " + pi))
+                .andExpect(status().isNoContent());
+        postJsonWithToken("/api/v1/bookings/" + pending + "/review", Map.of("decision", "APPROVE", "version", 0), pi)
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("LAB_SCOPE_FORBIDDEN"));
+        getWithToken("/api/v1/bookings/" + pending, researcher).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("PENDING"))
+                .andExpect(jsonPath("$.data.version").value(0));
+        getWithToken("/api/v1/bookings/" + approved, researcher).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("APPROVED"))
+                .andExpect(jsonPath("$.data.version").value(1));
+        postJsonWithToken("/api/v1/bookings/" + pending + "/cancel", Map.of("version", 0), researcher)
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("CANCELED"));
+        postJsonWithToken("/api/v1/bookings/" + approved + "/cancel", Map.of("version", 1), researcher)
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("CANCELED"));
+        approve(pi, rejected, "REJECT", "申请人已退出实验室", 0);
     }
 
     @Test

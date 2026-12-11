@@ -13,6 +13,9 @@ import java.util.Optional;
 
 public interface LabResourceJpaRepository extends JpaRepository<LabResourceJpaEntity, Long> {
 
+    @Query("select r.labId from LabResourceJpaEntity r where r.id = :id")
+    Optional<Long> findLabId(@Param("id") Long id);
+
     /**
      * 取资源并加悲观写锁。审批与取消都在同一把锁上排队，
      * 保证「查已批准区间 → 改状态」在事务内是串行的。

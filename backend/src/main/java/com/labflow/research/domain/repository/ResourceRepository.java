@@ -14,6 +14,8 @@ public interface ResourceRepository {
 
     Optional<LabResource> findById(Long id);
 
+    Optional<Long> findLabId(Long id);
+
     /**
      * 取资源并加行锁（{@code SELECT ... FOR UPDATE}）。
      *

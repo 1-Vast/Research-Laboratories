@@ -44,6 +44,11 @@ public class ResourceRepositoryAdapter implements ResourceRepository {
     }
 
     @Override
+    public Optional<Long> findLabId(Long id) {
+        return resources.findLabId(id);
+    }
+
+    @Override
     @Transactional
     public Optional<LabResource> findByIdForUpdate(Long id) {
         return resources.findByIdForUpdate(id).map(ResourceMapper::toDomain);

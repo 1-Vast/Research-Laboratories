@@ -5,7 +5,7 @@ import com.labflow.research.application.command.ReviewBookingCommand;
 import com.labflow.research.domain.BookingStatus;
 import com.labflow.research.domain.ResourceBooking;
 import com.labflow.research.domain.ReviewDecision;
-import com.labflow.research.infrastructure.persistence.ResourceRepositoryAdapter;
+import com.labflow.research.infrastructure.persistence.LabScopeRepositoryAdapter;
 import com.labflow.shared.error.BusinessException;
 import com.labflow.shared.error.ErrorCode;
 import org.junit.jupiter.api.DisplayName;
@@ -15,6 +15,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Instant;
 import java.util.UUID;
@@ -49,7 +50,13 @@ class BookingConcurrencyTest {
     private JdbcTemplate jdbc;
 
     @MockitoSpyBean
-    private ResourceRepositoryAdapter resourceRows;
+    private LabScopeRepositoryAdapter labRows;
+
+    @Autowired
+    private LabManagementService labManagement;
+
+    @Autowired
+    private TransactionTemplate transactions;
 
     private long userId(String username) {
         return jdbc.queryForObject("select id from users where username = ?", Long.class, username);
@@ -107,16 +114,17 @@ class BookingConcurrencyTest {
     void concurrentApprovalsOfOneBookingRejectTheStaleVersion() throws Exception {
         long piId = userId("pi_demo");
         long applicantId = userId("researcher_a");
-        long resourceId = createResource(labId("LAB-A"), piId);
+        long labId = labId("LAB-A");
+        long resourceId = createResource(labId, piId);
         ResourceBooking booking = bookingService.create(new CreateBookingCommand(resourceId,
                 Instant.parse("2027-07-02T09:00:00Z"), Instant.parse("2027-07-02T12:00:00Z"), "same booking"), applicantId);
 
-        // Both transactions reach the resource lock before either can take it.
-        CyclicBarrier beforeResourceLock = new CyclicBarrier(2);
+        // Both transactions reach the lab lock before either can take it.
+        CyclicBarrier beforeLabLock = new CyclicBarrier(2);
         doAnswer(call -> {
-            beforeResourceLock.await(10, TimeUnit.SECONDS);
+            beforeLabLock.await(10, TimeUnit.SECONDS);
             return call.callRealMethod();
-        }).when(resourceRows).findByIdForUpdate(resourceId);
+        }).when(labRows).lockLab(labId);
 
         CountDownLatch start = new CountDownLatch(0);
         ExecutorService pool = Executors.newFixedThreadPool(2);
@@ -134,6 +142,52 @@ class BookingConcurrencyTest {
         }
 
         assertThat(bookingService.get(booking.id(), applicantId).version()).isEqualTo(1);
+    }
+
+    @Test
+    void approvalWaitingForMemberRemovalSeesCommittedMembershipChange() throws Exception {
+        long piId = userId("pi_demo");
+        long applicantId = userId("researcher_a");
+        String code = "VERIFY-BOOK-" + UUID.randomUUID().toString().substring(0, 8);
+        long labId = labManagement.create(code, code, null, piId).id();
+        labManagement.appointPi(labId, piId, piId);
+        labManagement.addMember(labId, applicantId, piId);
+        long resourceId = createResource(labId, piId);
+        ResourceBooking booking = bookingService.create(new CreateBookingCommand(resourceId,
+                Instant.parse("2027-07-03T09:00:00Z"), Instant.parse("2027-07-03T12:00:00Z"), "exit race"), applicantId);
+
+        CountDownLatch reviewReachedLabLock = new CountDownLatch(1);
+        ExecutorService pool = Executors.newSingleThreadExecutor();
+        Thread remover = Thread.currentThread();
+        doAnswer(call -> {
+            if (Thread.currentThread() != remover) {
+                reviewReachedLabLock.countDown();
+            }
+            return call.callRealMethod();
+        }).when(labRows).lockLab(labId);
+
+        try {
+            Future<Throwable> result = transactions.execute(status -> {
+                labManagement.removeMember(labId, applicantId, piId);
+                Future<Throwable> review = pool.submit(() -> approveAfter(new CountDownLatch(0), booking.id(), piId));
+                try {
+                    assertThat(reviewReachedLabLock.await(10, TimeUnit.SECONDS)).isTrue();
+                } catch (InterruptedException exception) {
+                    Thread.currentThread().interrupt();
+                    throw new AssertionError(exception);
+                }
+                return review;
+            });
+            assertThat(result.get(30, TimeUnit.SECONDS))
+                    .isInstanceOfSatisfying(BusinessException.class,
+                            failure -> assertThat(failure.code()).isEqualTo(ErrorCode.LAB_SCOPE_FORBIDDEN));
+        } finally {
+            pool.shutdownNow();
+        }
+
+        ResourceBooking current = bookingService.get(booking.id(), applicantId);
+        assertThat(current.status()).isEqualTo(BookingStatus.PENDING);
+        assertThat(current.version()).isZero();
     }
 
     private long createResource(long labA, long piId) {

@@ -3,7 +3,7 @@
 面向高校科研实验室的前后端分离协同管理系统：科研项目立项与结项、任务分派与验收、周报汇报、资源预约、成果与知识管理，以及基于授权数据的 AI 辅助科研服务。
 
 - 技术栈：**Vue 3 + TypeScript / Spring Boot 3.4 / Spring Security + JWT / PostgreSQL（本地 H2）**
-- 当前进度：**第二、三阶段推进中**——项目立项/结项、任务分派/交付/验收、周报三条工作流前后端打通；实验室资源登记与预约（含并发双批准防护）已接入前后端，`mvnw clean verify` 342 个用例通过、行覆盖率 93.11%；实验室、资源和项目/成果闭环已完成本地真实 HTTP 验证
+- 当前进度：**第二、三阶段推进中**——项目立项/结项、任务分派/交付/验收、周报三条工作流前后端打通；实验室资源登记与预约（含并发双批准防护）已接入前后端，`mvnw clean verify` 344 个用例通过、行覆盖率 93.15%；实验室、资源和项目/成果闭环已完成本地真实 HTTP 验证
 - 设计文档索引：[初步设计总览](docs/design/00-初步设计总览.md) · [架构设计](docs/design/01-架构设计.md) · [数据库设计](docs/design/02-数据库设计.md) · [权限设计](docs/design/03-权限设计.md) · [接口设计](docs/design/04-接口设计.md) · [实施计划](docs/design/05-实施计划.md)
 - 演示与验证：[演示脚本](docs/演示脚本.md)（8 分钟走完全链路，含越权负例与讲解要点） · [测试说明](docs/testing.md)
 - 进展记录：[log/](log/README.md)（按日期归档的开发日志与里程碑状态）
@@ -479,9 +479,9 @@ python scripts/e2e_smoke.py                                             # 终端
 
 ### 11.2 结果（实测）
 
-- **342 个用例，全部通过**：涵盖 MockMvc、领域与服务测试，以及真实 PostgreSQL 集成与并发测试
+- **344 个用例，全部通过**：涵盖 MockMvc、领域与服务测试，以及真实 PostgreSQL 集成与并发测试
 - **真实 PostgreSQL 16 集成测试**：测试启动临时实例，执行与生产完全相同的 Flyway 脚本，验证建表、唯一约束、会话吊销、动态权限与审计
-- **整体行覆盖率 93.11%**（3298/3542 行）；身份及科研模块 `application` 包中 `*Service` 类合计 **93.67%**（976/1042 行），JaCoCo 门禁整体 ≥85% 已在 CI 中强制
+- **整体行覆盖率 93.15%**（3305/3548 行）；身份及科研模块 `application` 包中 `*Service` 类合计 **93.79%**（982/1047 行），JaCoCo 门禁整体 ≥85% 已在 CI 中强制
 - **端到端冒烟 76 项断言全通过**：五账号真实登录、项目/任务/周报三条工作流走完、交付快照不覆盖历史、周报列表回显关联任务、审批轨迹 2 条、审计动作齐全
 - 覆盖必测场景：注册重名、弱密码、登录成功/失败（统一提示）、**退出后旧令牌 401**、无权限 403、账号禁用、刷新令牌重放、**动态权限生效**、最后一个管理员保护、内置角色/被引用角色删除、**登录限流 429**、**来源校验**、**越权与失败登录审计留痕**、排序与分页边界；**业务侧**：草稿态建任务、过期版本 409、非成员读详情 403、负责人自批 403、非受派人开始任务 403、退回后重提快照历史、同周重复周报 409、提交后正文只读、存在未完成任务不允许结项
 - CI：GitHub Actions 每次推送执行 `mvnw verify` + 前端构建，[最近一次运行](https://github.com/1-Vast/Research-Laboratories/actions/workflows/ci.yml) 成功
@@ -500,7 +500,7 @@ python scripts/e2e_smoke.py                                             # 终端
 | --- | --- | --- |
 | 架构升级（DDD）+2 | **已具备** | 两个业务模块均按 `interfaces → application → domain ← infrastructure` 分层；领域层零 Spring 依赖（`Project`/`Task`/`Report` 为纯 POJO，可脱离容器单测）；跨模块只读访问通过端口（`LabScopeRepository`、`UserDirectory`）而非直接依赖对方实体 |
 | 安全增强 +1 | **已实现，申请** | ① 刷新令牌一次性轮换 + 重放检测吊销；② 登录失败限流 5 次/10 分钟 → 429；③ Cookie 接口来源校验；④ 退出登录服务端吊销会话，旧令牌立即 401；⑤ JWT 不携带权限，每次请求重载，改权限即时生效；⑥ **三层授权**（角色能力 + 实验室作用域 + 项目成员归属），任务/周报接口按 id 反查归属，防水平越权；⑦ 自审拦截（负责人不能批自己的项目、不能验收自己提交的任务、不能审核自己的周报）；⑧ 审计脱敏且按作用域收敛（PI 只看与自己相关的记录） |
-| 自动化测试进阶 +1 | **部分申请** | 342 个用例 + 93.11% 行覆盖率 + 真实 PostgreSQL 集成 + 76 项真实 HTTP 端到端断言；**未做 Playwright 浏览器 E2E**，此项按半档申报 |
+| 自动化测试进阶 +1 | **部分申请** | 344 个用例 + 93.15% 行覆盖率 + 真实 PostgreSQL 集成 + 76 项真实 HTTP 端到端断言；**未做 Playwright 浏览器 E2E**，此项按半档申报 |
 | WebSocket 实时通知 +2 | 未开始 | 第三阶段：STOMP + 认证 + outbox 幂等，双窗口演示 |
 | 外部系统（MinIO/SMTP）+0.5～1.5 | 部分实现 | MinIO 私有附件与授权下载；SMTP 邮件尚未实现，按实际复杂度申请 |
 | AI 集成 +1 | 未开始 | 第三阶段：后端适配器 + 授权数据 + 来源校验 |
@@ -545,7 +545,7 @@ python scripts/e2e_smoke.py                                             # 终端
 ├── backend/                 Spring Boot 后端（DDD 模块化单体）
 │   ├── src/main/java/com/labflow/{shared,identity,research}
 │   ├── src/main/resources/{application*.yml, db/migration/*.sql}
-│   └── src/test/java/com/labflow/**          342 个用例
+│   └── src/test/java/com/labflow/**          344 个用例
 ├── frontend/                Vue 3 + TypeScript 前端（11 个页面）
 │   └── src/{api,views,components,router,stores,utils}
 ├── docs/
