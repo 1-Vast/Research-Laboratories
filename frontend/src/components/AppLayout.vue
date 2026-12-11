@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { RouterLink, RouterView, useRouter } from 'vue-router'
+import { RouterLink, useRouter } from 'vue-router'
 import { authState, clearAuth, hasPermission } from '../stores/auth'
 import { logout } from '../api/auth'
 
@@ -24,6 +24,7 @@ async function handleLogout() {
       <RouterLink to="/workbench" active-class="active">工作台</RouterLink>
       <RouterLink v-if="hasPermission('project:read')" to="/projects" active-class="active">科研项目</RouterLink>
       <RouterLink v-if="hasPermission('task:read')" to="/tasks" active-class="active">我的任务</RouterLink>
+      <RouterLink v-if="hasPermission('resource:read')" to="/resources" active-class="active">资源预约</RouterLink>
       <RouterLink v-if="hasPermission('user:manage')" to="/admin/users" active-class="active">
         用户管理
       </RouterLink>
@@ -41,6 +42,6 @@ async function handleLogout() {
     </div>
   </header>
   <main class="layout-main">
-    <RouterView />
+    <slot />
   </main>
 </template>

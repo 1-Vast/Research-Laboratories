@@ -181,3 +181,29 @@ export interface ReportInfo {
   updatedAt: string
   taskIds: number[]
 }
+
+export type ResourceCategory = 'WORKSTATION' | 'GPU' | 'SERVER' | 'EQUIPMENT'
+export type BookingStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELED'
+
+export interface ResourceInfo {
+  id: number
+  labId: number
+  name: string
+  category: ResourceCategory
+  description?: string
+  enabled: boolean
+  version: number
+}
+
+export interface BookingInfo {
+  id: number
+  resourceId: number
+  labId: number
+  applicantId: number
+  purpose?: string
+  startAt: string
+  endAt: string
+  status: BookingStatus
+  reviewReason?: string
+  version: number
+}

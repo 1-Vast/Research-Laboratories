@@ -16,7 +16,9 @@ mvnw.cmd verify
 > 本机验证使用 JDK 17 + Maven 3.9.11；CI 使用 GitHub Actions（Ubuntu + Temurin 17），每次推送自动执行同一命令。
 > 测试使用 H2 内存库并执行**真实 Flyway 迁移脚本**，因此同时验证了 DDL 与种子数据的可用性。
 
-## 2. 测试结果（实测）
+## 2. 测试结果（第二阶段历史基线）
+
+2026-12-11 本地完整 `mvnw.cmd verify` 实测 294 个用例通过（无跳过），覆盖率门禁通过。下表保留第二阶段 258 个用例的历史基线。
 
 | 指标 | 数值 |
 | --- | --- |
@@ -287,3 +289,19 @@ JaCoCo 统计 `LINE_COVERED / (LINE_COVERED + LINE_MISSED)`，排除启动类、
 门禁规则两条：`BUNDLE` 行覆盖率 ≥ 0.85；包 `com/labflow/identity/application` 行覆盖率 ≥ 0.80（身份模块是安全核心，单独加严）。
 
 > 覆盖率是门禁不是目标。第二阶段每加一个模块都先掉覆盖率（B1 后 69%、B2 后 81%），靠补测试拉回 92.8%——这个波动本身说明门禁在起作用，而不是数字好看。
+
+
+## 资源预约真实 HTTP 冒烟
+
+`scripts/resource_e2e_smoke.py` 覆盖登记、申请、权限与数据归属、重叠审批、版本冲突、取消释放时段和分页。脚本会创建数据，只对一次性测试数据库运行。先按下例启动独立的 H2 内存数据库后端（Windows PowerShell），再在另一个终端运行脚本；演示口令见 README，按需设置环境变量。
+
+```powershell
+cd backend
+$env:SPRING_DATASOURCE_URL = 'jdbc:h2:mem:resource_e2e;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;CASE_INSENSITIVE_IDENTIFIERS=TRUE;DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1'
+java -jar target/labflow-backend-0.1.0-SNAPSHOT.jar
+# 新终端，从仓库根目录运行：
+$env:LABFLOW_DEMO_PASSWORD = '<演示账号口令>'
+python scripts/resource_e2e_smoke.py
+```
+
+2026-12-11 使用临时数据库连续运行两轮，各 26 项断言通过。浏览器另验证了资源登记、申请、审批、取消及跨资源目录分页的名称显示。
