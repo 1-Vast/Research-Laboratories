@@ -4,14 +4,18 @@ import com.labflow.research.application.command.CreateTaskCommand;
 import com.labflow.research.application.command.ReviewTaskCommand;
 import com.labflow.research.application.command.SubmitTaskCommand;
 import com.labflow.research.application.command.UpdateTaskCommand;
+import com.labflow.research.domain.ArtifactAttachment;
 import com.labflow.research.domain.Project;
 import com.labflow.research.domain.ReviewDecision;
 import com.labflow.research.domain.Task;
+import com.labflow.research.domain.TaskAttachment;
 import com.labflow.research.domain.TaskStatus;
 import com.labflow.research.domain.TaskSubmission;
 import com.labflow.research.domain.repository.ProjectMemberRepository;
 import com.labflow.research.domain.repository.ProjectRepository;
+import com.labflow.research.domain.repository.TaskAttachmentRepository;
 import com.labflow.research.domain.repository.TaskRepository;
+import com.labflow.research.infrastructure.TaskAttachmentFiles;
 import com.labflow.shared.api.PageResult;
 import com.labflow.shared.api.SortSpec;
 import com.labflow.shared.audit.AuditRecorder;
@@ -19,11 +23,17 @@ import com.labflow.shared.error.BusinessException;
 import com.labflow.shared.error.ErrorCode;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.multipart.MultipartFile;
 
+import java.io.InputStream;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
+import java.util.UUID;
+import java.util.stream.Collectors;
 
 /**
  * 任务工作流用例：分派、开始、提交、验收、退回、取消。
@@ -39,6 +49,8 @@ public class TaskService {
             Set.of("id", "title", "status", "priority", "dueAt", "createdAt", "updatedAt");
 
     private final TaskRepository tasks;
+    private final TaskAttachmentRepository attachments;
+    private final TaskAttachmentFiles files;
     private final ProjectRepository projects;
     private final ProjectMemberRepository members;
     private final ProjectScopeService scope;
@@ -46,14 +58,21 @@ public class TaskService {
     private final AuditRecorder audit;
 
     public TaskService(TaskRepository tasks, ProjectRepository projects, ProjectMemberRepository members,
-                       ProjectScopeService scope, Clock clock, AuditRecorder audit) {
+                       ProjectScopeService scope, Clock clock, AuditRecorder audit,
+                       TaskAttachmentRepository attachments, TaskAttachmentFiles files) {
         this.tasks = tasks;
         this.projects = projects;
         this.members = members;
         this.scope = scope;
         this.clock = clock;
         this.audit = audit;
+        this.attachments = attachments;
+        this.files = files;
     }
+
+    public record SubmissionHistory(TaskSubmission submission, List<TaskAttachment> attachments) {}
+
+    public record AttachmentDownload(TaskAttachment attachment, InputStream content) {}
 
     @Transactional(readOnly = true)
     public PageResult<Task> list(Long projectId, TaskStatus status, Long assigneeId, String keyword,
@@ -64,11 +83,11 @@ public class TaskService {
         return tasks.search(projectId, status, assigneeId, keyword, page, size, sortSpec);
     }
 
-    /** 「我的任务」：只返回指派给自己的任务，天然带归属，不需要额外作用域校验。 */
+    /** 「我的任务」：返回本人受派且当前仍有权访问项目的任务。 */
     @Transactional(readOnly = true)
     public PageResult<Task> mine(Long actorId, TaskStatus status, int page, int size, String sort) {
         SortSpec sortSpec = SortSpec.parse(sort, SORTABLE_FIELDS, "dueAt");
-        return tasks.search(null, status, actorId, null, page, size, sortSpec);
+        return tasks.searchMine(actorId, scope.piLabIds(actorId), status, page, size, sortSpec);
     }
 
     @Transactional(readOnly = true)
@@ -79,10 +98,79 @@ public class TaskService {
     }
 
     @Transactional(readOnly = true)
-    public List<TaskSubmission> submissions(Long taskId, Long actorId) {
-        Task task = requireTask(taskId);
-        scope.assertCanRead(requireProject(task.projectId()), actorId);
-        return tasks.findSubmissions(taskId);
+    public List<SubmissionHistory> submissions(Long taskId, Long actorId) {
+        get(taskId, actorId);
+        List<TaskSubmission> history = tasks.findSubmissions(taskId);
+        var bySubmission = attachments.findSubmitted(taskId).stream()
+                .collect(Collectors.groupingBy(TaskAttachment::submissionId));
+        return history.stream()
+                .map(submission -> new SubmissionHistory(submission,
+                        bySubmission.getOrDefault(submission.id(), List.of())))
+                .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public List<TaskAttachment> stagedAttachments(Long taskId, Long actorId) {
+        Task task = get(taskId, actorId);
+        task.assertCanSubmit(actorId);
+        Instant now = clock.instant();
+        return attachments.findUnbound(taskId, actorId).stream().filter(attachment -> attachment.availableAt(now))
+                .toList();
+    }
+
+    @Transactional
+    public TaskAttachment reserveAttachment(Long taskId, String fileName, long size, Long actorId) {
+        requireSubmittableTaskForUpdate(taskId, actorId, null);
+        if (attachments.findUnbound(taskId, actorId).size() >= SubmitTaskCommand.MAX_ATTACHMENTS) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "每个任务最多暂存 20 个附件");
+        }
+        if (fileName == null || fileName.length() > 255) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "附件文件名不合法");
+        }
+        String contentType = ArtifactAttachment.allowedType(fileName);
+        if (size < 1 || size > ArtifactAttachment.MAX_SIZE) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "附件大小必须在 1 字节到 20 MB 之间");
+        }
+        files.requireConfigured();
+        TaskAttachment attachment = new TaskAttachment(UUID.randomUUID(), taskId, null, fileName, contentType,
+                size, Instant.now(clock), null);
+        attachments.reserve(attachment, actorId);
+        return attachment;
+    }
+
+    @Transactional
+    public void completeAttachment(Long taskId, UUID id, MultipartFile file, Long actorId) {
+        // 与提交、取消和过期清理共用任务行锁，避免在删除预登记后仍写入对象。
+        requireSubmittableTaskForUpdate(taskId, actorId, null);
+        TaskAttachment attachment = requireUnboundAttachment(taskId, id, actorId);
+        if (attachment.ready()) {
+            return;
+        }
+        if (!attachment.createdAt().plus(TaskAttachment.UPLOAD_TTL).isAfter(clock.instant())) {
+            throw new BusinessException(ErrorCode.INVALID_STATE_TRANSITION, "上传登记已过期，请重新添加附件");
+        }
+        files.upload(attachment, file);
+        attachments.markUploaded(id, Instant.now(clock));
+    }
+
+    @Transactional
+    public void discardAttachment(Long taskId, UUID id, Long actorId) {
+        requireSubmittableTaskForUpdate(taskId, actorId, null);
+        discardStagedAttachment(requireUnboundAttachment(taskId, id, actorId), actorId);
+    }
+
+    private TaskAttachment requireUnboundAttachment(Long taskId, UUID id, Long actorId) {
+        return attachments.findUnbound(taskId, actorId).stream()
+                .filter(staged -> staged.id().equals(id)).findFirst()
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "暂存附件不存在"));
+    }
+
+    @Transactional(readOnly = true)
+    public AttachmentDownload downloadAttachment(Long taskId, UUID id, Long actorId) {
+        get(taskId, actorId);
+        TaskAttachment attachment = attachments.findSubmitted(taskId, id)
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "交付附件不存在"));
+        return new AttachmentDownload(attachment, files.open(attachment));
     }
 
     @Transactional
@@ -137,27 +225,38 @@ public class TaskService {
 
     @Transactional
     public Task submit(Long taskId, SubmitTaskCommand command, Long actorId) {
-        Task task = requireTaskForUpdate(taskId);
-        Project project = requireProject(task.projectId());
-        scope.assertCanRead(project, actorId);
-        project.assertActiveForTask();
-        assertVersion(task, command.version());
+        Task task = requireSubmittableTaskForUpdate(taskId, actorId, command.version());
+        List<UUID> ids = command.attachmentIds() == null ? List.of() : command.attachmentIds();
+        if (ids.size() > SubmitTaskCommand.MAX_ATTACHMENTS || ids.stream().anyMatch(Objects::isNull)
+                || new HashSet<>(ids).size() != ids.size()) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "附件列表包含无效或重复的附件编号");
+        }
         Instant now = Instant.now(clock);
         int submissionNo = tasks.nextSubmissionNo(taskId);
-        TaskSubmission submission = task.submit(actorId, command.content(), submissionNo, now);
+        TaskSubmission submission = task.submit(actorId, command.content(), !ids.isEmpty(), submissionNo, now);
         Task saved = tasks.save(task);
-        tasks.saveSubmission(submission);
+        TaskSubmission snapshot = tasks.saveSubmission(submission);
+        for (UUID id : ids) {
+            if (!attachments.bind(id, taskId, actorId, snapshot.id(), now.minus(TaskAttachment.STAGING_TTL))) {
+                throw new BusinessException(ErrorCode.VALIDATION_FAILED, "附件不属于本次交付、已绑定或已过期");
+            }
+        }
+        discardStagedAttachments(taskId, actorId);
         audit.record(actorId, "task.submit", "task", taskId, AuditRecorder.RESULT_SUCCESS,
                 "submissionNo=" + submissionNo);
         return saved;
     }
 
-    /** 验收：负责人执行，领域层禁止自审；同时把最近一次交付快照标记为已审核。 */
+    /** 一般由负责人验收，负责人的交付由本实验室 PI 验收。领域层禁止自审。 */
     @Transactional
     public Task review(Long taskId, ReviewTaskCommand command, Long actorId) {
         Task task = requireTaskForUpdate(taskId);
         Project project = requireProject(task.projectId());
-        scope.assertLeader(project, actorId);
+        if (project.isLeader(task.assigneeId()) && !project.isLeader(actorId)) {
+            scope.assertLabPi(project, actorId);
+        } else {
+            scope.assertLeader(project, actorId);
+        }
         assertVersion(task, command.version());
         Instant now = Instant.now(clock);
         task.review(actorId, command.decision(), command.note(), now);
@@ -174,8 +273,29 @@ public class TaskService {
         assertVersion(task, version);
         task.cancel(reason, Instant.now(clock));
         Task saved = tasks.save(task);
+        discardStagedAttachments(taskId, task.assigneeId());
         audit.record(actorId, "task.cancel", "task", taskId, AuditRecorder.RESULT_SUCCESS, null);
         return saved;
+    }
+
+    private Task requireSubmittableTaskForUpdate(Long taskId, Long actorId, Integer expectedVersion) {
+        Task task = requireTaskForUpdate(taskId);
+        Project project = requireProject(task.projectId());
+        scope.assertCanRead(project, actorId);
+        project.assertActiveForTask();
+        assertVersion(task, expectedVersion);
+        task.assertCanSubmit(actorId);
+        return task;
+    }
+
+    private void discardStagedAttachment(TaskAttachment attachment, Long actorId) {
+        if (attachments.discard(attachment.id(), attachment.taskId(), actorId)) {
+            files.discard(attachment);
+        }
+    }
+
+    private void discardStagedAttachments(Long taskId, Long actorId) {
+        attachments.findUnbound(taskId, actorId).forEach(attachment -> discardStagedAttachment(attachment, actorId));
     }
 
     private void markLatestSubmissionReviewed(Long taskId, ReviewTaskCommand command, Long actorId, Instant now) {

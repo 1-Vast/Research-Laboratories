@@ -141,8 +141,12 @@ class AuthServiceTest {
     @Test
     @DisplayName("退出：吊销当前会话与其刷新令牌")
     void logoutRevokesSession() {
-        service.logout(java.util.UUID.randomUUID(), 1L);
-        verify(refreshTokens).revokeBySessionId(any(), any());
+        var sessionId = java.util.UUID.randomUUID();
+        var session = AuthSession.restore(sessionId, 1L, 0, NOW.minusSeconds(60), NOW.plusSeconds(600),
+                NOW.minusSeconds(60), null, null, null);
+        when(sessions.findByIdForUpdate(sessionId)).thenReturn(Optional.of(session));
+        service.logout(sessionId, 1L);
+        verify(refreshTokens).revokeBySessionId(sessionId, NOW);
         verify(audit).record(anyLong(), any(), any(), any(), any(), any());
     }
 
@@ -152,8 +156,12 @@ class AuthServiceTest {
         RefreshToken used = RefreshToken.restore(java.util.UUID.randomUUID(), java.util.UUID.randomUUID(),
                 com.labflow.shared.security.TokenHashing.sha256Hex("replayed"), NOW.plusSeconds(600),
                 NOW.minusSeconds(30), null, NOW.minusSeconds(60));
-        when(refreshTokens.findByTokenHash(com.labflow.shared.security.TokenHashing.sha256Hex("replayed")))
-                .thenReturn(Optional.of(used));
+        var session = AuthSession.restore(used.sessionId(), 1L, 0, NOW.minusSeconds(60), NOW.plusSeconds(600),
+                NOW.minusSeconds(60), null, null, null);
+        String tokenHash = com.labflow.shared.security.TokenHashing.sha256Hex("replayed");
+        when(refreshTokens.findSessionIdByTokenHash(tokenHash)).thenReturn(Optional.of(used.sessionId()));
+        when(sessions.findByIdForUpdate(used.sessionId())).thenReturn(Optional.of(session));
+        when(refreshTokens.findByTokenHash(tokenHash)).thenReturn(Optional.of(used));
 
         assertThatThrownBy(() -> service.refresh("replayed"))
                 .isInstanceOf(BusinessException.class)
@@ -166,7 +174,7 @@ class AuthServiceTest {
     @DisplayName("改密：校验旧密码、递增授权版本并吊销全部会话")
     void changePasswordRevokesAllSessions() {
         User user = activeUser();
-        when(users.findById(1L)).thenReturn(Optional.of(user));
+        when(users.findByIdForUpdate(1L)).thenReturn(Optional.of(user));
 
         service.changePassword(1L, "Passw0rd1", "NewPassw0rd2");
 
@@ -180,7 +188,7 @@ class AuthServiceTest {
     @Test
     @DisplayName("改密：旧密码不正确时不做任何修改")
     void changePasswordRejectsWrongCurrentPassword() {
-        when(users.findById(1L)).thenReturn(Optional.of(activeUser()));
+        when(users.findByIdForUpdate(1L)).thenReturn(Optional.of(activeUser()));
 
         assertThatThrownBy(() -> service.changePassword(1L, "WrongPassw0rd1", "NewPassw0rd2"))
                 .isInstanceOf(BusinessException.class)

@@ -10,6 +10,8 @@ public interface RefreshTokenRepository {
 
     RefreshToken save(RefreshToken token);
 
+    Optional<UUID> findSessionIdByTokenHash(String tokenHash);
+
     Optional<RefreshToken> findByTokenHash(String tokenHash);
 
     void revokeBySessionId(UUID sessionId, Instant now);

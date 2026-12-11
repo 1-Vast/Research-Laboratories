@@ -85,6 +85,25 @@ class PasswordChangeApiTest extends ApiTestSupport {
     }
 
     @Test
+    @DisplayName("新密码超过 BCrypt 字节上限时保留旧密码和会话")
+    void oversizedUtf8PasswordDoesNotChangePasswordOrSession() throws Exception {
+        String username = uniqueUsername("pwdbytes");
+        registerUser(username);
+        String token = login(username, "Passw0rd1");
+
+        mockMvc.perform(put("/api/v1/me/password")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("currentPassword", "Passw0rd1", "newPassword", "界".repeat(24) + "a1"))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+
+        mockMvc.perform(get("/api/v1/me").header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk());
+        login(username, "Passw0rd1");
+    }
+
+    @Test
     @DisplayName("新密码与旧密码相同：拒绝")
     void samePasswordRejected() throws Exception {
         String username = uniqueUsername("pwdsame");

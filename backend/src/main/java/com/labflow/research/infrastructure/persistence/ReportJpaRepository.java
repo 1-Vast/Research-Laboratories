@@ -18,16 +18,29 @@ public interface ReportJpaRepository extends JpaRepository<ReportJpaEntity, Long
     @Query("select r from ReportJpaEntity r where r.id = :id")
     Optional<ReportJpaEntity> findByIdForUpdate(@Param("id") Long id);
 
+    @Query("select r.projectId from ReportJpaEntity r where r.id = :id")
+    Optional<Long> findProjectId(@Param("id") Long id);
+
     @Query("""
             select r from ReportJpaEntity r
-            where (:projectId is null or r.projectId = :projectId)
+            where r.projectId = :projectId
+              and (r.authorId = :actorId or (:reviewer = true and r.status in (
+                com.labflow.research.domain.ReportStatus.SUBMITTED, com.labflow.research.domain.ReportStatus.APPROVED)))
               and (:authorId is null or r.authorId = :authorId)
               and (:status is null or r.status = :status)
+              and (cast(:weekStart as LocalDate) is null or r.weekStart = :weekStart)
             """)
     Page<ReportJpaEntity> search(@Param("projectId") Long projectId,
+                                 @Param("actorId") Long actorId,
+                                 @Param("reviewer") boolean reviewer,
                                  @Param("authorId") Long authorId,
                                  @Param("status") ReportStatus status,
+                                 @Param("weekStart") LocalDate weekStart,
                                  Pageable pageable);
 
     boolean existsByProjectIdAndAuthorIdAndWeekStart(Long projectId, Long authorId, LocalDate weekStart);
+
+    boolean existsByProjectIdAndAuthorIdAndStatus(Long projectId, Long authorId, ReportStatus status);
+
+    boolean existsByProjectIdAndStatus(Long projectId, ReportStatus status);
 }

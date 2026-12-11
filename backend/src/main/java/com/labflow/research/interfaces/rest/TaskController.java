@@ -13,6 +13,7 @@ import com.labflow.research.interfaces.rest.dto.ReviewTaskRequest;
 import com.labflow.research.interfaces.rest.dto.SubmitTaskRequest;
 import com.labflow.research.interfaces.rest.dto.UpdateTaskRequest;
 import com.labflow.research.interfaces.rest.dto.VersionRequest;
+import com.labflow.research.interfaces.rest.vo.TaskAttachmentVo;
 import com.labflow.research.interfaces.rest.vo.TaskSubmissionVo;
 import com.labflow.research.interfaces.rest.vo.TaskVo;
 import com.labflow.shared.api.ApiResponse;
@@ -22,7 +23,12 @@ import com.labflow.shared.web.TraceContext;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
+import org.springframework.core.io.InputStreamResource;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -33,10 +39,14 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
 
+import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.UUID;
 
 /**
  * 任务工作流接口。
@@ -126,7 +136,8 @@ public class TaskController {
     @PostMapping("/tasks/{id}/submit")
     @PreAuthorize("hasAuthority('task:submit')")
     public ApiResponse<TaskVo> submit(@PathVariable Long id, @Valid @RequestBody SubmitTaskRequest request) {
-        Task saved = taskService.submit(id, new SubmitTaskCommand(request.content(), request.version()),
+        Task saved = taskService.submit(id,
+                new SubmitTaskCommand(request.content(), request.version(), request.attachmentIds()),
                 CurrentUser.requireUserId());
         return ApiResponse.ok(ResearchWebMapper.toTaskVo(saved), TraceContext.currentTraceId());
     }
@@ -152,5 +163,45 @@ public class TaskController {
         List<TaskSubmissionVo> submissions = taskService.submissions(id, CurrentUser.requireUserId()).stream()
                 .map(ResearchWebMapper::toSubmissionVo).toList();
         return ApiResponse.ok(submissions, TraceContext.currentTraceId());
+    }
+
+    @GetMapping("/tasks/{id}/attachments/staged")
+    @PreAuthorize("hasAuthority('task:submit')")
+    public ApiResponse<List<TaskAttachmentVo>> staged(@PathVariable Long id) {
+        var attachments = taskService.stagedAttachments(id, CurrentUser.requireUserId());
+        return ApiResponse.ok(attachments.stream().map(TaskAttachmentVo::of).toList(), TraceContext.currentTraceId());
+    }
+
+    @PostMapping(path = "/tasks/{id}/attachments", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @ResponseStatus(HttpStatus.CREATED)
+    @PreAuthorize("hasAuthority('task:submit')")
+    public ApiResponse<TaskAttachmentVo> stage(@PathVariable Long id, @RequestPart("file") MultipartFile file) {
+        Long actorId = CurrentUser.requireUserId();
+        // 两个独立事务，写对象前先提交预登记，以便崩溃后能对账。
+        var attachment = taskService.reserveAttachment(id, file.getOriginalFilename(), file.getSize(), actorId);
+        taskService.completeAttachment(id, attachment.id(), file, actorId);
+        return ApiResponse.ok(TaskAttachmentVo.of(attachment), TraceContext.currentTraceId());
+    }
+
+    @DeleteMapping("/tasks/{id}/attachments/{attachmentId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @PreAuthorize("hasAuthority('task:submit')")
+    public void discard(@PathVariable Long id, @PathVariable UUID attachmentId) {
+        taskService.discardAttachment(id, attachmentId, CurrentUser.requireUserId());
+    }
+
+    @GetMapping("/tasks/{id}/attachments/{attachmentId}/content")
+    @PreAuthorize("hasAuthority('task:read')")
+    public ResponseEntity<InputStreamResource> download(@PathVariable Long id, @PathVariable UUID attachmentId) {
+        var download = taskService.downloadAttachment(id, attachmentId, CurrentUser.requireUserId());
+        var attachment = download.attachment();
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment()
+                        .filename(attachment.fileName(), StandardCharsets.UTF_8).build().toString())
+                .header(HttpHeaders.CACHE_CONTROL, "private, no-store")
+                .header("X-Content-Type-Options", "nosniff")
+                .contentLength(attachment.sizeBytes())
+                .contentType(MediaType.APPLICATION_OCTET_STREAM)
+                .body(new InputStreamResource(download.content()));
     }
 }

@@ -19,12 +19,19 @@ public interface ReportRepository {
 
     Optional<Report> findByIdForUpdate(Long id);
 
+    Optional<Long> findProjectId(Long id);
+
     void delete(Report report);
 
-    PageResult<Report> search(Long projectId, Long authorId, ReportStatus status,
+    PageResult<Report> search(Long projectId, Long actorId, boolean reviewer,
+                              Long authorId, ReportStatus status, LocalDate weekStart,
                               int page, int size, SortSpec sort);
 
     boolean existsWeek(Long projectId, Long authorId, LocalDate weekStart);
+
+    boolean hasPendingReview(Long projectId, Long authorId);
+
+    boolean hasPendingReview(Long projectId);
 
     void linkTasks(Long reportId, List<Long> taskIds);
 

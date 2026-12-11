@@ -29,13 +29,12 @@ public class ProjectScopeService {
         this.labScope = labScope;
     }
 
-    /** 可读：负责人、项目成员、或该项目所在实验室的 PI。 */
+    /** 可读：有效项目成员，或该项目所在实验室的 PI。 */
     public boolean canRead(Project project, Long userId) {
         if (project == null || userId == null) {
             return false;
         }
-        return project.isLeader(userId)
-                || members.isActiveMember(project.id(), userId)
+        return members.isActiveMember(project.id(), userId)
                 || labScope.isPi(project.labId(), userId);
     }
 
@@ -47,15 +46,15 @@ public class ProjectScopeService {
 
     /** 只有项目负责人本人可以改项目、提交立项、维护成员。 */
     public void assertLeader(Project project, Long userId) {
-        if (!project.isLeader(userId)) {
+        if (!project.isLeader(userId) || !members.isActiveMember(project.id(), userId)) {
             throw new BusinessException(ErrorCode.PROJECT_LEADER_REQUIRED);
         }
     }
 
-    /** 立项 / 结项审批只能由项目所在实验室的 PI 执行。 */
+    /** 限项目所在实验室的 PI。 */
     public void assertLabPi(Project project, Long userId) {
         if (!labScope.isPi(project.labId(), userId)) {
-            throw new BusinessException(ErrorCode.LAB_SCOPE_FORBIDDEN, "只有该实验室的 PI 可以审批项目");
+            throw new BusinessException(ErrorCode.LAB_SCOPE_FORBIDDEN, "只有该实验室的 PI 可以执行此操作");
         }
     }
 

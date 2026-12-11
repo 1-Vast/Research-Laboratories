@@ -78,4 +78,9 @@ public class LabScopeRepositoryAdapter implements LabScopeRepository {
                 "select count(*) from labs where id = ? and enabled = true", Integer.class, labId);
         return count != null && count > 0;
     }
+
+    @Override
+    public void lockLab(Long labId) {
+        jdbc.queryForList("select id from labs where id = ? for update", Long.class, labId);
+    }
 }

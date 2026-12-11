@@ -9,9 +9,11 @@ import com.labflow.research.domain.ProjectMember;
 import com.labflow.research.domain.ProjectReview;
 import com.labflow.research.domain.ProjectStatus;
 import com.labflow.research.domain.ReviewDecision;
+import com.labflow.research.domain.repository.ArtifactProjectRepository;
 import com.labflow.research.domain.repository.LabScopeRepository;
 import com.labflow.research.domain.repository.ProjectMemberRepository;
 import com.labflow.research.domain.repository.ProjectRepository;
+import com.labflow.research.domain.repository.ReportRepository;
 import com.labflow.research.domain.repository.TaskRepository;
 import com.labflow.research.domain.repository.UserDirectory;
 import com.labflow.shared.api.PageResult;
@@ -42,6 +44,8 @@ public class ProjectService {
     private final ProjectRepository projects;
     private final ProjectMemberRepository members;
     private final TaskRepository tasks;
+    private final ReportRepository reports;
+    private final ArtifactProjectRepository artifacts;
     private final LabScopeRepository labScope;
     private final UserDirectory users;
     private final ProjectScopeService scope;
@@ -49,11 +53,14 @@ public class ProjectService {
     private final AuditRecorder audit;
 
     public ProjectService(ProjectRepository projects, ProjectMemberRepository members, TaskRepository tasks,
+                          ReportRepository reports, ArtifactProjectRepository artifacts,
                           LabScopeRepository labScope, UserDirectory users, ProjectScopeService scope,
                           Clock clock, AuditRecorder audit) {
         this.projects = projects;
         this.members = members;
         this.tasks = tasks;
+        this.reports = reports;
+        this.artifacts = artifacts;
         this.labScope = labScope;
         this.users = users;
         this.scope = scope;
@@ -106,6 +113,7 @@ public class ProjectService {
 
     @Transactional
     public Project create(CreateProjectCommand command, Long actorId) {
+        labScope.lockLab(command.labId());
         if (!labScope.existsEnabled(command.labId())) {
             throw new BusinessException(ErrorCode.LAB_NOT_FOUND);
         }
@@ -203,6 +211,9 @@ public class ProjectService {
         if (tasks.countOpen(id) > 0) {
             throw new BusinessException(ErrorCode.OPEN_TASKS_EXIST);
         }
+        if (!artifacts.hasPublished(id)) {
+            throw new BusinessException(ErrorCode.INVALID_STATE_TRANSITION, "申请结项前至少需要一项已发布成果");
+        }
         project.requestClose(command.closeNote(), Instant.now(clock));
         Project saved = projects.save(project);
         audit.record(actorId, "project.closeRequest", "project", id, AuditRecorder.RESULT_SUCCESS, null);
@@ -216,6 +227,12 @@ public class ProjectService {
         scope.assertVersion(project, command.version());
         Instant now = Instant.now(clock);
         project.approveClose(actorId, now);
+        if (artifacts.hasPendingReview(id)) {
+            throw new BusinessException(ErrorCode.CONFLICT, "还有待审核的成果，无法归档项目");
+        }
+        if (reports.hasPendingReview(id)) {
+            throw new BusinessException(ErrorCode.CONFLICT, "还有待审核的周报，无法归档项目");
+        }
         Project saved = projects.save(project);
         members.addReview(ProjectReview.record(id, ProjectReview.Type.CLOSE, actorId,
                 ReviewDecision.APPROVE, null, now));
@@ -242,15 +259,21 @@ public class ProjectService {
         Project project = requireForUpdate(id);
         scope.assertLeader(project, actorId);
         project.assertMemberManageable();
+        if (type == ProjectMember.Type.LEADER) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "新增项目成员的类型只能为 MEMBER");
+        }
         if (!users.existsEnabled(userId)) {
             throw new BusinessException(ErrorCode.USER_NOT_FOUND);
+        }
+        labScope.lockLab(project.labId());
+        if (!labScope.isMember(project.labId(), userId)) {
+            throw new BusinessException(ErrorCode.LAB_SCOPE_FORBIDDEN, "只能添加本实验室成员");
         }
         if (members.isActiveMember(id, userId)) {
             throw new BusinessException(ErrorCode.CONFLICT, "该用户已是项目成员");
         }
         Instant now = Instant.now(clock);
-        ProjectMember member = ProjectMember.of(id, userId,
-                type == null ? ProjectMember.Type.MEMBER : type, now);
+        ProjectMember member = ProjectMember.of(id, userId, ProjectMember.Type.MEMBER, now);
         members.addMember(member);
         audit.record(actorId, "project.member.add", "project", id, AuditRecorder.RESULT_SUCCESS,
                 "userId=" + userId);
@@ -267,6 +290,12 @@ public class ProjectService {
         }
         if (!members.isActiveMember(id, userId)) {
             throw new BusinessException(ErrorCode.NOT_FOUND, "该用户不是项目成员");
+        }
+        if (tasks.countOpenForAssignee(id, userId) > 0) {
+            throw new BusinessException(ErrorCode.OPEN_TASKS_EXIST, "该成员仍有未验收且未取消的任务，无法移除");
+        }
+        if (reports.hasPendingReview(id, userId) || artifacts.hasPendingReview(id, userId)) {
+            throw new BusinessException(ErrorCode.CONFLICT, "该成员仍有待审核的周报或成果，无法移除");
         }
         members.deactivateMember(id, userId);
         audit.record(actorId, "project.member.remove", "project", id, AuditRecorder.RESULT_SUCCESS,

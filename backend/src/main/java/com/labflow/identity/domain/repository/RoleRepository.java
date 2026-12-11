@@ -14,6 +14,9 @@ public interface RoleRepository {
 
     Optional<Role> findByCode(String code);
 
+    /** 锁定角色行直至当前事务结束。 */
+    boolean lockByCode(String code);
+
     List<Role> findByCodes(Collection<String> codes);
 
     List<Role> findAll();

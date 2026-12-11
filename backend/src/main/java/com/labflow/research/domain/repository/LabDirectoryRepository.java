@@ -11,4 +11,7 @@ public interface LabDirectoryRepository {
 
     /** 当前用户作为成员（含 PI）加入的、且已启用的实验室。 */
     List<LabSummary> findMyLabs(Long userId);
+
+    /** 当前用户已被任命为 PI 的启用实验室。 */
+    List<LabSummary> findManagedLabs(Long userId);
 }

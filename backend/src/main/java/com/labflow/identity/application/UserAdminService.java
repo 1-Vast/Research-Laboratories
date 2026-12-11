@@ -17,6 +17,7 @@ import com.labflow.shared.error.BusinessException;
 import com.labflow.shared.error.ErrorCode;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
@@ -91,7 +92,7 @@ public class UserAdminService {
 
     @Transactional
     public User update(Long id, UpdateUserCommand command, Long actorId) {
-        User user = get(id);
+        User user = getForUpdate(id);
         Instant now = Instant.now(clock);
         user.updateProfile(command.displayName(), command.email(), now);
         User saved = users.save(user);
@@ -99,9 +100,10 @@ public class UserAdminService {
         return saved;
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public User setEnabled(Long id, boolean enabled, Long actorId) {
-        User user = get(id);
+        lockAdminRole();
+        User user = getForUpdate(id);
         Instant now = Instant.now(clock);
         if (!enabled) {
             assertNotLastAdmin(user);
@@ -119,9 +121,10 @@ public class UserAdminService {
         return saved;
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public User assignRoles(Long id, List<String> roleCodes, Long actorId) {
-        User user = get(id);
+        lockAdminRole();
+        User user = getForUpdate(id);
         Set<Role> newRoles = resolveRoles(roleCodes);
         if (newRoles.isEmpty()) {
             throw new BusinessException(ErrorCode.VALIDATION_FAILED, "用户至少需要一个角色");
@@ -139,9 +142,10 @@ public class UserAdminService {
         return saved;
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public void delete(Long id, Long actorId) {
-        User user = get(id);
+        lockAdminRole();
+        User user = getForUpdate(id);
         assertNotLastAdmin(user);
         Instant now = Instant.now(clock);
         user.disable(now);
@@ -149,6 +153,17 @@ public class UserAdminService {
         sessions.revokeAllByUserId(id, now);
         refreshTokens.revokeByUserId(id, now);
         audit.record(actorId, "user.delete", "user", id, AuditRecorder.RESULT_SUCCESS, "logical-delete");
+    }
+
+    private User getForUpdate(Long id) {
+        return users.findByIdForUpdate(id).orElseThrow(() -> new BusinessException(ErrorCode.USER_NOT_FOUND));
+    }
+
+    private void lockAdminRole() {
+        // 先锁定同一角色行，再读取用户及可用管理员数量，使跨用户的修改按事务串行执行。
+        if (!roles.lockByCode(ADMIN_ROLE_CODE)) {
+            throw new BusinessException(ErrorCode.INTERNAL_ERROR, "内置管理员角色缺失");
+        }
     }
 
     private void assertNotLastAdmin(User user) {

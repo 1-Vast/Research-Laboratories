@@ -8,5 +8,5 @@ import jakarta.validation.constraints.Size;
 public record ReviewBookingRequest(
         @NotNull(message = "审批结论不能为空") ReviewDecision decision,
         @Size(max = 500, message = "理由最多 500 字") String reason,
-        Integer version) {
+        @NotNull(message = "version 不能为空") Integer version) {
 }

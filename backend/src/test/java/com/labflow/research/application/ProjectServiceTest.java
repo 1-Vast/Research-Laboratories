@@ -9,9 +9,11 @@ import com.labflow.research.domain.ProjectMember;
 import com.labflow.research.domain.ProjectReview;
 import com.labflow.research.domain.ProjectStatus;
 import com.labflow.research.domain.ReviewDecision;
+import com.labflow.research.domain.repository.ArtifactProjectRepository;
 import com.labflow.research.domain.repository.LabScopeRepository;
 import com.labflow.research.domain.repository.ProjectMemberRepository;
 import com.labflow.research.domain.repository.ProjectRepository;
+import com.labflow.research.domain.repository.ReportRepository;
 import com.labflow.research.domain.repository.TaskRepository;
 import com.labflow.research.domain.repository.UserDirectory;
 import com.labflow.shared.audit.AuditRecorder;
@@ -37,6 +39,7 @@ import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -63,6 +66,10 @@ class ProjectServiceTest {
     @Mock
     private TaskRepository tasks;
     @Mock
+    private ReportRepository reports;
+    @Mock
+    private ArtifactProjectRepository artifacts;
+    @Mock
     private LabScopeRepository labScope;
     @Mock
     private UserDirectory users;
@@ -73,9 +80,10 @@ class ProjectServiceTest {
 
     @BeforeEach
     void setUp() {
+        lenient().when(members.isActiveMember(anyLong(), eq(LEADER_ID))).thenReturn(true);
         ProjectScopeService scope = new ProjectScopeService(members, labScope);
         Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
-        service = new ProjectService(projects, members, tasks, labScope, users, scope, clock, audit);
+        service = new ProjectService(projects, members, tasks, reports, artifacts, labScope, users, scope, clock, audit);
     }
 
     private Project project(long id, ProjectStatus status) {
@@ -329,14 +337,23 @@ class ProjectServiceTest {
     }
 
     @Test
-    @DisplayName("任务全部验收后可以申请结项")
+    @DisplayName("任务全部验收且成果已发布后可以申请结项")
     void requestCloseSucceeds() {
         givenExisting(project(1L, ProjectStatus.ACTIVE));
         givenSavable();
         when(tasks.countOpen(1L)).thenReturn(0L);
+        when(artifacts.hasPublished(1L)).thenReturn(true);
         Project closing = service.requestClose(1L, new CloseProjectCommand("全部交付", 1), LEADER_ID);
         assertThat(closing.status()).isEqualTo(ProjectStatus.CLOSING);
         assertThat(closing.closeNote()).isEqualTo("全部交付");
+    }
+
+    @Test
+    void requestCloseRequiresPublishedArtifact() {
+        givenExisting(project(1L, ProjectStatus.ACTIVE));
+        assertThat(codeOf(() -> service.requestClose(1L, new CloseProjectCommand("全部交付", 1), LEADER_ID)))
+                .isEqualTo(ErrorCode.INVALID_STATE_TRANSITION);
+        verify(projects, never()).save(any());
     }
 
     @Test
@@ -380,6 +397,7 @@ class ProjectServiceTest {
     void addMemberRejectsDuplicate() {
         givenExisting(project(1L, ProjectStatus.ACTIVE));
         when(users.existsEnabled(MEMBER_ID)).thenReturn(true);
+        when(labScope.isMember(LAB_ID, MEMBER_ID)).thenReturn(true);
         when(members.isActiveMember(1L, MEMBER_ID)).thenReturn(true);
         assertThat(codeOf(() -> service.addMember(1L, MEMBER_ID, null, LEADER_ID)))
                 .isEqualTo(ErrorCode.CONFLICT);
@@ -390,6 +408,7 @@ class ProjectServiceTest {
     void addMemberDefaultsToMember() {
         givenExisting(project(1L, ProjectStatus.ACTIVE));
         when(users.existsEnabled(MEMBER_ID)).thenReturn(true);
+        when(labScope.isMember(LAB_ID, MEMBER_ID)).thenReturn(true);
         when(members.isActiveMember(1L, MEMBER_ID)).thenReturn(false);
 
         ProjectMember member = service.addMember(1L, MEMBER_ID, null, LEADER_ID);
@@ -422,6 +441,24 @@ class ProjectServiceTest {
         when(members.isActiveMember(1L, MEMBER_ID)).thenReturn(true);
         service.removeMember(1L, MEMBER_ID, LEADER_ID);
         verify(members).deactivateMember(1L, MEMBER_ID);
+    }
+
+    @Test
+    void removeMemberRejectsPendingReport() {
+        givenExisting(project(1L, ProjectStatus.ACTIVE));
+        when(members.isActiveMember(1L, MEMBER_ID)).thenReturn(true);
+        when(reports.hasPendingReview(1L, MEMBER_ID)).thenReturn(true);
+        assertThat(codeOf(() -> service.removeMember(1L, MEMBER_ID, LEADER_ID))).isEqualTo(ErrorCode.CONFLICT);
+        verify(members, never()).deactivateMember(1L, MEMBER_ID);
+    }
+
+    @Test
+    void removeMemberRejectsPendingArtifact() {
+        givenExisting(project(1L, ProjectStatus.ACTIVE));
+        when(members.isActiveMember(1L, MEMBER_ID)).thenReturn(true);
+        when(artifacts.hasPendingReview(1L, MEMBER_ID)).thenReturn(true);
+        assertThat(codeOf(() -> service.removeMember(1L, MEMBER_ID, LEADER_ID))).isEqualTo(ErrorCode.CONFLICT);
+        verify(members, never()).deactivateMember(1L, MEMBER_ID);
     }
 
     @Test

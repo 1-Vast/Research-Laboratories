@@ -38,6 +38,9 @@ public class Report {
         Report report = new Report();
         report.projectId = projectId;
         report.authorId = authorId;
+        if (weekStart == null) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "周起始日不能为空");
+        }
         report.weekStart = normalizeWeekStart(weekStart);
         report.work = work;
         report.blockers = blockers;
@@ -126,10 +129,7 @@ public class Report {
     }
 
     /** 周起始日统一归一到周一，避免同一周被写成两个日期。 */
-    private static LocalDate normalizeWeekStart(LocalDate weekStart) {
-        if (weekStart == null) {
-            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "周起始日不能为空");
-        }
+    public static LocalDate normalizeWeekStart(LocalDate weekStart) {
         return weekStart.with(DayOfWeek.MONDAY);
     }
 

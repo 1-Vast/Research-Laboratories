@@ -87,6 +87,25 @@ class AuthApiTest extends ApiTestSupport {
     }
 
     @Test
+    @DisplayName("多字节密码按 BCrypt 上限校验，并拒绝只有前 72 字节相同的登录")
+    void passwordUtf8LimitAppliesToRegistrationAndLogin() throws Exception {
+        String username = uniqueUsername("unicode");
+        String allowedPassword = "界".repeat(23) + "a12";
+        String tooLongPassword = allowedPassword + "x";
+        postJson("/api/v1/auth/register", Map.of("username", username, "password", tooLongPassword))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+
+        postJson("/api/v1/auth/register", Map.of("username", username, "password", allowedPassword))
+                .andExpect(status().isCreated());
+        postJson("/api/v1/auth/login", Map.of("username", username, "password", tooLongPassword))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("INVALID_CREDENTIALS"));
+        postJson("/api/v1/auth/login", Map.of("username", username, "password", allowedPassword))
+                .andExpect(status().isOk());
+    }
+
+    @Test
     @DisplayName("非法用户名：400 且返回字段级错误")
     void registerRejectsInvalidUsername() throws Exception {
         postJson("/api/v1/auth/register", Map.of(
@@ -178,6 +197,9 @@ class AuthApiTest extends ApiTestSupport {
                 .andReturn();
         String token = JsonPath.read(loginResult.getResponse().getContentAsString(), "$.data.accessToken");
 
+        Cookie refresh = loginResult.getResponse().getCookie("labflow_refresh");
+        assertThat(refresh).isNotNull();
+
         // 退出前令牌可用
         mockMvc.perform(get("/api/v1/me").header("Authorization", "Bearer " + token))
                 .andExpect(status().isOk());
@@ -188,6 +210,9 @@ class AuthApiTest extends ApiTestSupport {
 
         // 关键断言：不是前端删 token，而是服务端会话已吊销
         mockMvc.perform(get("/api/v1/me").header("Authorization", "Bearer " + token))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("SESSION_REVOKED"));
+        mockMvc.perform(post("/api/v1/auth/refresh").cookie(refresh))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("SESSION_REVOKED"));
     }

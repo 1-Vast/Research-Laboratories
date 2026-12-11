@@ -28,6 +28,12 @@ public class RefreshTokenRepositoryAdapter implements RefreshTokenRepository {
 
     @Override
     @Transactional(readOnly = true)
+    public Optional<UUID> findSessionIdByTokenHash(String tokenHash) {
+        return tokens.findSessionIdByTokenHash(tokenHash);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public Optional<RefreshToken> findByTokenHash(String tokenHash) {
         return tokens.findByTokenHash(tokenHash).map(IdentityMapper::toDomain);
     }

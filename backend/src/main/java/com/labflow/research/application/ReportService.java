@@ -4,6 +4,7 @@ import com.labflow.research.application.command.CreateReportCommand;
 import com.labflow.research.application.command.ReviewReportCommand;
 import com.labflow.research.application.command.UpdateReportCommand;
 import com.labflow.research.domain.Project;
+import com.labflow.research.domain.ProjectStatus;
 import com.labflow.research.domain.Report;
 import com.labflow.research.domain.ReportStatus;
 import com.labflow.research.domain.Task;
@@ -22,6 +23,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -59,18 +61,22 @@ public class ReportService {
     }
 
     @Transactional(readOnly = true)
-    public PageResult<Report> list(Long projectId, Long authorId, ReportStatus status, int page, int size,
-                                   String sort, Long actorId) {
+    public PageResult<Report> list(Long projectId, Long authorId, ReportStatus status, LocalDate weekStart,
+                                   int page, int size, String sort, Long actorId) {
         Project project = requireProject(projectId);
-        assertCanRead(project, actorId);
+        boolean reviewer = assertCanReadProject(project, actorId);
         SortSpec sortSpec = SortSpec.parse(sort, SORTABLE_FIELDS, "weekStart");
-        return reports.search(projectId, authorId, status, page, size, sortSpec);
+        LocalDate monday = weekStart == null ? null : Report.normalizeWeekStart(weekStart);
+        return reports.search(projectId, actorId, reviewer, authorId, status, monday, page, size, sortSpec);
     }
 
     @Transactional(readOnly = true)
     public Report get(Long id, Long actorId) {
         Report report = require(id);
-        assertCanRead(requireProject(report.projectId()), actorId);
+        boolean reviewer = assertCanReadProject(requireProject(report.projectId()), actorId);
+        if (!report.isAuthor(actorId) && !(reviewer && report.isLocked())) {
+            throw new BusinessException(ErrorCode.FORBIDDEN, "无权查看该周报");
+        }
         return report;
     }
 
@@ -91,10 +97,11 @@ public class ReportService {
 
     @Transactional
     public Report create(Long projectId, CreateReportCommand command, Long actorId) {
-        Project project = requireProject(projectId);
+        Project project = lockProject(projectId);
         if (!members.isActiveMember(projectId, actorId)) {
             throw new BusinessException(ErrorCode.PROJECT_MEMBER_REQUIRED, "只有项目成员可以提交周报");
         }
+        assertWritableProject(project);
         Instant now = Instant.now(clock);
         Report draft = Report.create(projectId, actorId, command.weekStart(), command.work(),
                 command.blockers(), command.nextPlan(), now);
@@ -110,8 +117,10 @@ public class ReportService {
 
     @Transactional
     public Report update(Long id, UpdateReportCommand command, Long actorId) {
+        Project project = lockReportProject(id);
         Report report = requireForUpdate(id);
         assertAuthor(report, actorId);
+        assertWritableProject(project);
         assertVersion(report, command.version());
         report.update(command.work(), command.blockers(), command.nextPlan(), Instant.now(clock));
         Report saved = reports.save(report);
@@ -122,8 +131,10 @@ public class ReportService {
 
     @Transactional
     public void delete(Long id, Long actorId) {
+        Project project = lockReportProject(id);
         Report report = requireForUpdate(id);
         assertAuthor(report, actorId);
+        assertWritableProject(project);
         report.assertDeletable();
         reports.delete(report);
         audit.record(actorId, "report.delete", "report", id, AuditRecorder.RESULT_SUCCESS, null);
@@ -131,8 +142,12 @@ public class ReportService {
 
     @Transactional
     public Report submit(Long id, Integer version, Long actorId) {
+        Project project = lockReportProject(id);
         Report report = requireForUpdate(id);
         assertAuthor(report, actorId);
+        if (project.status() != ProjectStatus.ACTIVE) {
+            throw new BusinessException(ErrorCode.INVALID_STATE_TRANSITION, "只有进行中的项目可以提交周报");
+        }
         assertVersion(report, version);
         report.submit(Instant.now(clock));
         Report saved = reports.save(report);
@@ -140,14 +155,21 @@ public class ReportService {
         return saved;
     }
 
-    /** 审核：项目负责人或实验室 PI 可执行，作者本人被领域层拒绝。 */
+    /** 负责人审核项目成员；负责人的周报由本实验室 PI 审核。 */
     @Transactional
     public Report review(Long id, ReviewReportCommand command, Long actorId) {
+        Project project = lockReportProject(id);
         Report report = requireForUpdate(id);
-        Project project = requireProject(report.projectId());
-        if (!project.isLeader(actorId) && !labScope.isPi(project.labId(), actorId)) {
-            throw new BusinessException(ErrorCode.PROJECT_LEADER_REQUIRED, "只有项目负责人或实验室 PI 可以审核周报");
+        if (report.isAuthor(actorId)) {
+            throw new BusinessException(ErrorCode.SELF_REVIEW_FORBIDDEN, "不能审核自己提交的周报");
         }
+        boolean authorized = project.isLeader(report.authorId())
+                ? labScope.isPi(project.labId(), actorId)
+                : project.isLeader(actorId) && members.isActiveMember(project.id(), actorId);
+        if (!authorized) {
+            throw new BusinessException(ErrorCode.PROJECT_LEADER_REQUIRED, "只有该周报对应的负责人可以审核");
+        }
+        assertWritableProject(project);
         assertVersion(report, command.version());
         report.review(actorId, command.decision(), command.note(), Instant.now(clock));
         Report saved = reports.save(report);
@@ -173,18 +195,21 @@ public class ReportService {
         reports.linkTasks(reportId, distinct);
     }
 
-    private void assertCanRead(Project project, Long actorId) {
-        if (project.isLeader(actorId)
-                || members.isActiveMember(project.id(), actorId)
-                || labScope.isPi(project.labId(), actorId)) {
-            return;
+    private boolean assertCanReadProject(Project project, Long actorId) {
+        boolean member = members.isActiveMember(project.id(), actorId);
+        boolean reviewer = (project.isLeader(actorId) && member) || labScope.isPi(project.labId(), actorId);
+        if (!reviewer && !member) {
+            throw new BusinessException(ErrorCode.PROJECT_MEMBER_REQUIRED);
         }
-        throw new BusinessException(ErrorCode.PROJECT_MEMBER_REQUIRED);
+        return reviewer;
     }
 
     private void assertAuthor(Report report, Long actorId) {
         if (!report.isAuthor(actorId)) {
             throw new BusinessException(ErrorCode.FORBIDDEN, "只有作者本人可以操作该周报");
+        }
+        if (!members.isActiveMember(report.projectId(), actorId)) {
+            throw new BusinessException(ErrorCode.PROJECT_MEMBER_REQUIRED);
         }
     }
 
@@ -193,6 +218,24 @@ public class ReportService {
             throw new BusinessException(ErrorCode.VERSION_CONFLICT,
                     "周报已被他人修改（当前版本 " + report.version() + "），请刷新后重试");
         }
+    }
+
+    private void assertWritableProject(Project project) {
+        if (project.status() == ProjectStatus.ARCHIVED) {
+            throw new BusinessException(ErrorCode.INVALID_STATE_TRANSITION, "归档项目的周报只读");
+        }
+    }
+
+    private Project lockReportProject(Long reportId) {
+        // Read only the foreign key before locking the project, then the report and its tasks.
+        Long projectId = reports.findProjectId(reportId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.REPORT_NOT_FOUND));
+        return lockProject(projectId);
+    }
+
+    private Project lockProject(Long projectId) {
+        return projects.findByIdForUpdate(projectId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.PROJECT_NOT_FOUND));
     }
 
     private Report requireForUpdate(Long id) {

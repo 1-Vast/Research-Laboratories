@@ -96,6 +96,14 @@ class ReportApiTest extends ApiTestSupport {
         return ((Number) JsonPath.read(result.getResponse().getContentAsString(), "$.data.id")).longValue();
     }
 
+    private void submitReport(String token, long reportId) throws Exception {
+        mockMvc.perform(post("/api/v1/reports/" + reportId + "/submit")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("version", 0))))
+                .andExpect(status().isOk());
+    }
+
     @Test
     @DisplayName("成员写周报，周起始日自动归一到周一")
     void createNormalizesWeekStart() throws Exception {
@@ -111,6 +119,151 @@ class ReportApiTest extends ApiTestSupport {
                 .andExpect(jsonPath("$.data.status").value("DRAFT"))
                 .andExpect(jsonPath("$.data.weekStart").value("2026-11-23"))
                 .andExpect(jsonPath("$.data.authorId").value(userId(RESEARCHER_A)));
+    }
+
+    @Test
+    @DisplayName("周报按所在周筛选，支持跨年周、状态组合和分页总数")
+    void listFiltersByNormalizedWeek() throws Exception {
+        String leader = login(LEADER, DEMO_PASSWORD);
+        long projectId = activeProject(leader, "周报筛选项目", RESEARCHER_A);
+        String member = login(RESEARCHER_A, DEMO_PASSWORD);
+        long target = createReport(member, projectId, "2026-12-31");
+        long sameWeek = createReport(leader, projectId, "2026-12-28");
+        createReport(member, projectId, "2027-01-04");
+        submitReport(member, target);
+        submitReport(leader, sameWeek);
+        String path = "/api/v1/projects/" + projectId + "/reports";
+
+        mockMvc.perform(get(path).param("weekStart", "2027-01-03").param("status", "SUBMITTED")
+                        .param("size", "1").header("Authorization", "Bearer " + leader))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.total").value(2))
+                .andExpect(jsonPath("$.data.items[0].id").value(target))
+                .andExpect(jsonPath("$.data.items[0].weekStart").value("2026-12-28"));
+
+        mockMvc.perform(get(path).param("weekStart", "2027-01-03").param("status", "SUBMITTED")
+                        .param("size", "1").param("page", "2").header("Authorization", "Bearer " + leader))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items[0].id").value(sameWeek));
+
+        mockMvc.perform(get(path).param("weekStart", "2027-02-30")
+                        .header("Authorization", "Bearer " + member))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("BAD_REQUEST"));
+    }
+
+    @Test
+    @DisplayName("周报草稿仅本人可读，审核按作者身份分配")
+    void draftsArePrivateAndReviewsFollowTheAuthorRole() throws Exception {
+        String leader = login(LEADER, DEMO_PASSWORD);
+        String pi = login(PI, DEMO_PASSWORD);
+        long projectId = activeProject(leader, "周报角色边界项目", RESEARCHER_A);
+        String member = login(RESEARCHER_A, DEMO_PASSWORD);
+        long memberReport = createReport(member, projectId, WEEK);
+        long leaderReport = createReport(leader, projectId, WEEK);
+        String list = "/api/v1/projects/" + projectId + "/reports";
+        String memberPath = "/api/v1/reports/" + memberReport;
+        String leaderPath = "/api/v1/reports/" + leaderReport;
+
+        mockMvc.perform(get(list).header("Authorization", "Bearer " + pi))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.total").value(0));
+        mockMvc.perform(get(memberPath).header("Authorization", "Bearer " + leader))
+                .andExpect(status().isForbidden());
+
+        submitReport(member, memberReport);
+        submitReport(leader, leaderReport);
+        mockMvc.perform(get(list).param("authorId", Long.toString(userId(LEADER)))
+                        .header("Authorization", "Bearer " + member))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.total").value(0));
+        mockMvc.perform(get(leaderPath).header("Authorization", "Bearer " + member))
+                .andExpect(status().isForbidden());
+
+        String approval = json(Map.of("decision", "APPROVE", "version", 1));
+        mockMvc.perform(post(memberPath + "/review").header("Authorization", "Bearer " + pi)
+                        .contentType(MediaType.APPLICATION_JSON).content(approval))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get(memberPath).header("Authorization", "Bearer " + leader))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("SUBMITTED"));
+        mockMvc.perform(post(leaderPath + "/review").header("Authorization", "Bearer " + pi)
+                        .contentType(MediaType.APPLICATION_JSON).content(approval))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("APPROVED"));
+    }
+
+    @Test
+    @DisplayName("结项待审周报须先审核，归档后周报只读")
+    void submitRequiresAnActiveProject() throws Exception {
+        String leader = login(LEADER, DEMO_PASSWORD);
+        long projectId = activeProject(leader, "周报结项限制项目", RESEARCHER_A);
+        jdbc.update("""
+                INSERT INTO artifacts (project_id, author_id, title, type, status, reviewer_id,
+                                       version, created_at, updated_at)
+                VALUES (?, ?, '结项成果', 'EXPERIMENT_REPORT', 'PUBLISHED', ?,
+                        2, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+                """, projectId, userId(LEADER), userId(PI));
+        String member = login(RESEARCHER_A, DEMO_PASSWORD);
+        long id = createReport(member, projectId, WEEK);
+        long submitted = createReport(member, projectId, "2026-11-30");
+        submitReport(member, submitted);
+        mockMvc.perform(post("/api/v1/projects/" + projectId + "/close-request")
+                        .header("Authorization", "Bearer " + leader)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("closeNote", "结项", "version", 2))))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(post("/api/v1/reports/" + id + "/submit")
+                        .header("Authorization", "Bearer " + member)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("version", 0))))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("INVALID_STATE_TRANSITION"));
+
+        String pi = login(PI, DEMO_PASSWORD);
+        String closeApprove = "/api/v1/projects/" + projectId + "/close-approve";
+        Map<String, Object> approval = Map.of("decision", "APPROVE", "version", 3);
+        postJsonWithToken(closeApprove, approval, pi)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.message").value("还有待审核的周报，无法归档项目"));
+        postJsonWithToken("/api/v1/reports/" + submitted + "/review",
+                Map.of("decision", "APPROVE", "version", 1), leader).andExpect(status().isOk());
+        postJsonWithToken(closeApprove, approval, pi)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("ARCHIVED"));
+
+        postJsonWithToken("/api/v1/projects/" + projectId + "/reports", reportBody("2026-12-07"), member)
+                .andExpect(status().isConflict());
+        mockMvc.perform(put("/api/v1/reports/" + id)
+                        .header("Authorization", "Bearer " + member)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("work", "不应写入", "version", 0))))
+                .andExpect(status().isConflict());
+        mockMvc.perform(delete("/api/v1/reports/" + id).header("Authorization", "Bearer " + member))
+                .andExpect(status().isConflict());
+        postJsonWithToken("/api/v1/reports/" + id + "/submit", Map.of("version", 0), member)
+                .andExpect(status().isConflict());
+        mockMvc.perform(get("/api/v1/reports/" + id).header("Authorization", "Bearer " + member))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("DRAFT"))
+                .andExpect(jsonPath("$.data.version").value(0));
+    }
+
+    @Test
+    void memberRemovalWaitsForSubmittedReportReview() throws Exception {
+        String leader = login(LEADER, DEMO_PASSWORD);
+        long project = activeProject(leader, "待审周报项目", RESEARCHER_A);
+        String member = login(RESEARCHER_A, DEMO_PASSWORD);
+        long report = createReport(member, project, WEEK);
+        submitReport(member, report);
+        String removal = "/api/v1/projects/" + project + "/members/" + userId(RESEARCHER_A);
+        mockMvc.perform(delete(removal).header("Authorization", "Bearer " + leader))
+                .andExpect(status().isConflict());
+        postJsonWithToken("/api/v1/reports/" + report + "/review", Map.of("decision", "APPROVE", "version", 1), leader)
+                .andExpect(status().isOk());
+        mockMvc.perform(delete(removal).header("Authorization", "Bearer " + leader))
+                .andExpect(status().isNoContent());
     }
 
     @Test
@@ -215,6 +368,10 @@ class ReportApiTest extends ApiTestSupport {
                         .content(json(Map.of("decision", "REJECT", "note", "缺少量化指标", "version", 1))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.status").value("RETURNED"));
+
+        mockMvc.perform(get("/api/v1/reports/" + reportId)
+                        .header("Authorization", "Bearer " + leader))
+                .andExpect(status().isForbidden());
 
         mockMvc.perform(put("/api/v1/reports/" + reportId)
                         .header("Authorization", "Bearer " + member)

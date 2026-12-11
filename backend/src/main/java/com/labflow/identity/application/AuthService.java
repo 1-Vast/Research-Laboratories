@@ -92,7 +92,8 @@ public class AuthService {
 
         User user = users.findByUsername(username).orElse(null);
         String hash = user == null ? DUMMY_HASH : user.passwordHash();
-        boolean passwordMatches = passwordEncoder.matches(command.rawPassword(), hash);
+        boolean passwordMatches = PasswordPolicy.fitsBcryptLimit(command.rawPassword())
+                && passwordEncoder.matches(command.rawPassword(), hash);
         if (user == null || !passwordMatches || !user.enabled()) {
             loginThrottle.recordFailure(username, command.clientIp());
             // 拒绝事件独立事务落库：外层抛异常回滚时，失败审计仍然保留
@@ -119,21 +120,25 @@ public class AuthService {
 
     @Transactional(noRollbackFor = BusinessException.class)
     public AuthResult refresh(String rawRefreshToken) {
+        String tokenHash = TokenHashing.sha256Hex(rawRefreshToken);
+        // 先查不可变的会话 ID，不在取得会话锁前把令牌状态读入持久化上下文。
+        UUID sessionId = refreshTokens.findSessionIdByTokenHash(tokenHash)
+                .orElseThrow(() -> new BusinessException(ErrorCode.TOKEN_INVALID));
+        AuthSession session = sessions.findByIdForUpdate(sessionId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.TOKEN_INVALID));
         Instant now = Instant.now(clock);
-        RefreshToken token = refreshTokens.findByTokenHash(TokenHashing.sha256Hex(rawRefreshToken))
+        RefreshToken token = refreshTokens.findByTokenHash(tokenHash)
                 .orElseThrow(() -> new BusinessException(ErrorCode.TOKEN_INVALID));
 
         if (token.isReplayed()) {
             // 复用检测：令牌已用过仍被重放，视为泄露，吊销整个会话族（需要提交，故不抛异常回滚）
-            revokeSessionFamily(token.sessionId(), now);
+            revokeSessionFamily(session, now);
             throw new BusinessException(ErrorCode.SESSION_REVOKED, "刷新令牌已失效，请重新登录");
         }
         if (!token.isUsable(now)) {
             throw new BusinessException(ErrorCode.TOKEN_EXPIRED);
         }
 
-        AuthSession session = sessions.findById(token.sessionId())
-                .orElseThrow(() -> new BusinessException(ErrorCode.TOKEN_INVALID));
         if (!session.isActive(now)) {
             throw new BusinessException(ErrorCode.SESSION_REVOKED);
         }
@@ -143,7 +148,7 @@ public class AuthService {
             throw new BusinessException(ErrorCode.ACCOUNT_DISABLED);
         }
         if (user.authVersion() != session.authVersion()) {
-            revokeSessionFamily(session.id(), now);
+            revokeSessionFamily(session, now);
             throw new BusinessException(ErrorCode.SESSION_REVOKED);
         }
 
@@ -162,11 +167,7 @@ public class AuthService {
     @Transactional
     public void logout(UUID sessionId, Long actorId) {
         Instant now = Instant.now(clock);
-        sessions.findById(sessionId).ifPresent(session -> {
-            session.revoke(now);
-            sessions.save(session);
-        });
-        refreshTokens.revokeBySessionId(sessionId, now);
+        sessions.findByIdForUpdate(sessionId).ifPresent(session -> revokeSessionFamily(session, now));
         audit.record(actorId, "auth.logout", "session", sessionId, AuditRecorder.RESULT_SUCCESS, null);
     }
 
@@ -181,8 +182,9 @@ public class AuthService {
      */
     @Transactional
     public void changePassword(Long userId, String currentPassword, String newPassword) {
-        User user = users.findById(userId).orElseThrow(() -> new BusinessException(ErrorCode.USER_NOT_FOUND));
-        if (!passwordEncoder.matches(currentPassword, user.passwordHash())) {
+        User user = users.findByIdForUpdate(userId).orElseThrow(() -> new BusinessException(ErrorCode.USER_NOT_FOUND));
+        if (!PasswordPolicy.fitsBcryptLimit(currentPassword)
+                || !passwordEncoder.matches(currentPassword, user.passwordHash())) {
             throw new BusinessException(ErrorCode.VALIDATION_FAILED, "当前密码不正确");
         }
         passwordPolicy.validate(newPassword);
@@ -197,11 +199,9 @@ public class AuthService {
         audit.record(userId, "auth.password.change", "user", userId, AuditRecorder.RESULT_SUCCESS, null);
     }
 
-    private void revokeSessionFamily(UUID sessionId, Instant now) {
-        sessions.findById(sessionId).ifPresent(session -> {
-            session.revoke(now);
-            sessions.save(session);
-        });
-        refreshTokens.revokeBySessionId(sessionId, now);
+    private void revokeSessionFamily(AuthSession session, Instant now) {
+        session.revoke(now);
+        sessions.save(session);
+        refreshTokens.revokeBySessionId(session.id(), now);
     }
 }

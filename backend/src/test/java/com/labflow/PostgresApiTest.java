@@ -118,14 +118,14 @@ class PostgresApiTest {
     }
 
     @Test
-    @DisplayName("Flyway 在 PostgreSQL 上建出 19 张表与完整种子数据")
+    @DisplayName("Flyway 在 PostgreSQL 上建出 23 张表与完整种子数据")
     void flywayMigratesSchemaOnPostgres() {
         Integer tables = jdbcTemplate.queryForObject("""
                 select count(*) from information_schema.tables
                 where table_schema = 'public' and table_type = 'BASE TABLE'
                   and table_name <> 'flyway_schema_history'
                 """, Integer.class);
-        assertThat(tables).isEqualTo(19);
+        assertThat(tables).isEqualTo(23);
 
         assertThat(count("roles")).isEqualTo(4);
         assertThat(count("permissions")).isEqualTo(49);
@@ -146,6 +146,9 @@ class PostgresApiTest {
         // 第三阶段：预约表为空，资源表有 1 条种子数据（演示用逻辑工作站）
         assertThat(count("resource_bookings")).isZero();
         assertThat(count("lab_resources")).isEqualTo(1);
+        for (String table : java.util.List.of("artifacts", "artifact_attachments", "artifact_object_deletions", "task_attachments")) {
+            assertThat(count(table)).isGreaterThanOrEqualTo(0);
+        }
 
         // 补授的 resource:read 必须对两个业务角色真实生效（动态权限来自数据库，不是硬编码）
         Integer granted = jdbcTemplate.queryForObject("""
@@ -381,6 +384,30 @@ class PostgresApiTest {
         } finally {
             jdbcTemplate.update("delete from projects where id = ?", project.id());
         }
+    }
+
+    @Test
+    @Transactional
+    void reportListSupportsOptionalWeekFilterOnPostgres() throws Exception {
+        Long leader = jdbcTemplate.queryForObject("select id from users where username = 'leader_demo'", Long.class);
+        Project project = createActiveProject(leader);
+        reportService.create(project.id(),
+                new CreateReportCommand(LocalDate.of(2027, 6, 1), "First week", null, null, null), leader);
+        reportService.create(project.id(),
+                new CreateReportCommand(LocalDate.of(2027, 6, 8), "Second week", null, null, null), leader);
+        String token = login("leader_demo", DEMO_PASSWORD);
+        String path = "/api/v1/projects/" + project.id() + "/reports";
+
+        mockMvc.perform(get(path).param("size", "1").header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.total").value(2));
+
+        mockMvc.perform(get(path).param("size", "1").param("weekStart", "2027-06-13")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.total").value(1))
+                .andExpect(jsonPath("$.data.items[0].work").value("Second week"))
+                .andExpect(jsonPath("$.data.items[0].weekStart").value("2027-06-07"));
     }
 
     private Project createActiveProject(Long leader) {

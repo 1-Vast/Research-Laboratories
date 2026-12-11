@@ -125,6 +125,27 @@ class BookingApiTest extends ApiTestSupport {
     }
 
     @Test
+    @DisplayName("审批预约省略版本号时拒绝写入")
+    void bookingReviewRequiresVersion() throws Exception {
+        long resource = newResource(labId("LAB-A"), uniqueName("审批版本必填"));
+        String researcher = login(RESEARCHER_A, DEMO_PASSWORD);
+        long booking = book(researcher, resource, "2027-04-02T12:00:00Z", "2027-04-02T13:00:00Z");
+        String pi = login(PI, DEMO_PASSWORD);
+
+        mockMvc.perform(post("/api/v1/bookings/" + booking + "/review")
+                        .header("Authorization", "Bearer " + pi)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("decision", "APPROVE"))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.data[0].field").value("version"));
+
+        mockMvc.perform(get("/api/v1/bookings/" + booking).header("Authorization", "Bearer " + researcher))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("PENDING"))
+                .andExpect(jsonPath("$.data.version").value(0));
+    }
+
+    @Test
     @DisplayName("同一资源的重叠时段在审批时被拒绝：409 BOOKING_OVERLAP")
     void overlappingApprovalRejected() throws Exception {
         long resource = newResource(labId("LAB-A"), uniqueName("冲突资源"));

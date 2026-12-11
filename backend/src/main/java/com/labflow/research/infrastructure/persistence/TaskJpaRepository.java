@@ -9,9 +9,14 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 
 public interface TaskJpaRepository extends JpaRepository<TaskJpaEntity, Long> {
+
+    long countByProjectIdAndAssigneeIdAndStatusNotIn(Long projectId, Long assigneeId,
+                                                     Collection<TaskStatus> statuses);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select t from TaskJpaEntity t where t.id = :id")
@@ -29,6 +34,22 @@ public interface TaskJpaRepository extends JpaRepository<TaskJpaEntity, Long> {
                                @Param("assigneeId") Long assigneeId,
                                @Param("pattern") String pattern,
                                Pageable pageable);
+
+    @Query("""
+            select t from TaskJpaEntity t
+            where t.assigneeId = :assigneeId
+              and (:status is null or t.status = :status)
+              and exists (
+                  select 1 from ProjectJpaEntity p where p.id = t.projectId
+                    and (p.labId in :piLabIds or exists (
+                        select 1 from ProjectMemberJpaEntity m, LabMembershipJpaEntity lm
+                        where m.projectId = p.id and m.userId = :assigneeId and m.active = true
+                          and lm.id.labId = p.labId and lm.id.userId = m.userId and lm.active = true
+                    ))
+              )
+            """)
+    Page<TaskJpaEntity> searchMine(@Param("assigneeId") Long assigneeId, @Param("piLabIds") List<Long> piLabIds,
+                                   @Param("status") TaskStatus status, Pageable pageable);
 
     @Query("select count(t) from TaskJpaEntity t where t.projectId = :projectId and t.status <> :excluded")
     long countExcluding(@Param("projectId") Long projectId, @Param("excluded") TaskStatus excluded);

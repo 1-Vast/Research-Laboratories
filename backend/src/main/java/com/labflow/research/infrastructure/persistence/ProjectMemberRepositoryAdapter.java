@@ -67,7 +67,7 @@ public class ProjectMemberRepositoryAdapter implements ProjectMemberRepository {
 
     @Override
     public boolean isActiveMember(Long projectId, Long userId) {
-        return members.existsByProjectIdAndUserIdAndActiveTrue(projectId, userId);
+        return members.existsActiveMember(projectId, userId);
     }
 
     @Override

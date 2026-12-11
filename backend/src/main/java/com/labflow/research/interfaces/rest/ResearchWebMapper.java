@@ -5,12 +5,13 @@ import com.labflow.research.domain.ProjectMember;
 import com.labflow.research.domain.ProjectReview;
 import com.labflow.research.domain.Report;
 import com.labflow.research.domain.Task;
-import com.labflow.research.domain.TaskSubmission;
+import com.labflow.research.application.TaskService.SubmissionHistory;
 import com.labflow.research.interfaces.rest.vo.ProgressVo;
 import com.labflow.research.interfaces.rest.vo.ProjectMemberVo;
 import com.labflow.research.interfaces.rest.vo.ProjectReviewVo;
 import com.labflow.research.interfaces.rest.vo.ProjectVo;
 import com.labflow.research.interfaces.rest.vo.ReportVo;
+import com.labflow.research.interfaces.rest.vo.TaskAttachmentVo;
 import com.labflow.research.interfaces.rest.vo.TaskSubmissionVo;
 import com.labflow.research.interfaces.rest.vo.TaskVo;
 
@@ -48,11 +49,12 @@ public final class ResearchWebMapper {
                 task.createdAt(), task.updatedAt());
     }
 
-    public static TaskSubmissionVo toSubmissionVo(TaskSubmission submission) {
+    public static TaskSubmissionVo toSubmissionVo(SubmissionHistory history) {
+        var submission = history.submission();
         return new TaskSubmissionVo(submission.id(), submission.taskId(), submission.authorId(),
                 submission.submissionNo(), submission.content(), submission.reviewStatus(),
                 submission.reviewerId(), submission.reviewNote(), submission.reviewedAt(),
-                submission.createdAt());
+                submission.createdAt(), history.attachments().stream().map(TaskAttachmentVo::of).toList());
     }
 
     public static ReportVo toReportVo(Report report, List<Long> taskIds) {
