@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import AppLayout from '../components/AppLayout.vue'
+import PageHeading from '../components/PageHeading.vue'
 import { apiErrorMessage } from '../api/http'
 import { listAuditEvents } from '../api/admin'
 import type { AuditEventInfo } from '../types'
@@ -73,8 +74,9 @@ onMounted(load)
 
 <template>
   <AppLayout>
+    <PageHeading title="审计日志" description="按时间查看系统操作记录。" />
     <section class="card">
-      <h2>审计日志</h2>
+      <h2>操作记录</h2>
       <p class="muted" style="font-size: 13px">
         记录登录、用户/角色变更与越权访问等敏感操作。拒绝事件使用独立事务落库，业务失败不会带走审计痕迹；
         普通角色只能看到与本人相关的记录。

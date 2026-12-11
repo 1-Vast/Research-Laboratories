@@ -88,6 +88,19 @@ export interface LabInfo {
   name: string
 }
 
+export interface LabDetails extends LabInfo {
+  description: string | null
+}
+
+export interface LabMemberInfo {
+  userId: number
+  username: string
+  displayName: string | null
+  memberType: 'PI' | 'MEMBER'
+  enabled: boolean
+  joinedAt: string
+}
+
 export interface ProjectInfo {
   id: number
   labId: number
@@ -152,6 +165,13 @@ export interface TaskInfo {
   updatedAt: string
 }
 
+export interface TaskAttachmentInfo {
+  id: string
+  fileName: string
+  contentType: string
+  sizeBytes: number
+}
+
 export interface TaskSubmissionInfo {
   id: number
   taskId: number
@@ -163,6 +183,7 @@ export interface TaskSubmissionInfo {
   reviewNote?: string
   reviewedAt?: string
   createdAt: string
+  attachments: TaskAttachmentInfo[]
 }
 
 export interface ReportInfo {

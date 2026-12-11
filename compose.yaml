@@ -13,6 +13,16 @@ services:
       timeout: 5s
       retries: 20
 
+  minio:
+    # Official image is no longer anonymously pullable; this mirror is pinned to the original image digest.
+    image: ghcr.io/l33tlamer/minio-backup@sha256:a1ea29fa28355559ef137d71fc570e508a214ec84ff8083e39bc5428980b015e
+    command: server /data
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ACCESS_KEY:?Set MINIO_ACCESS_KEY in .env}
+      MINIO_ROOT_PASSWORD: ${MINIO_SECRET_KEY:?Set MINIO_SECRET_KEY in .env}
+    volumes:
+      - labflow-objects:/data
+
   backend:
     build: ./backend
     depends_on:
@@ -25,6 +35,10 @@ services:
       DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
       JWT_SIGNING_KEY: ${JWT_SIGNING_KEY:?Set JWT_SIGNING_KEY in .env}
       COOKIE_SECURE: "false"
+      LABFLOW_ARTIFACT_STORAGE_ENDPOINT: http://minio:9000
+      LABFLOW_ARTIFACT_STORAGE_ACCESS_KEY: ${MINIO_ACCESS_KEY:?Set MINIO_ACCESS_KEY in .env}
+      LABFLOW_ARTIFACT_STORAGE_SECRET_KEY: ${MINIO_SECRET_KEY:?Set MINIO_SECRET_KEY in .env}
+      LABFLOW_ARTIFACT_STORAGE_BUCKET: labflow-artifacts
       CORS_ALLOWED_ORIGINS: http://localhost:${LABFLOW_PORT:-8080},http://127.0.0.1:${LABFLOW_PORT:-8080}
 
   frontend:
@@ -36,3 +50,4 @@ services:
 
 volumes:
   labflow-postgres:
+  labflow-objects:

@@ -74,10 +74,16 @@ jobs:
         run: |
           db_password=$(openssl rand -hex 24)
           signing_key=$(openssl rand -hex 32)
+          minio_user=$(openssl rand -hex 12)
+          minio_password=$(openssl rand -hex 24)
           echo "::add-mask::$db_password"
           echo "::add-mask::$signing_key"
+          echo "::add-mask::$minio_user"
+          echo "::add-mask::$minio_password"
           echo "DB_PASSWORD=$db_password" >> "$GITHUB_ENV"
           echo "JWT_SIGNING_KEY=$signing_key" >> "$GITHUB_ENV"
+          echo "MINIO_ACCESS_KEY=$minio_user" >> "$GITHUB_ENV"
+          echo "MINIO_SECRET_KEY=$minio_password" >> "$GITHUB_ENV"
       - name: 构建并启动
         run: docker compose up -d --build
       - name: 验证页面与后端
@@ -93,13 +99,22 @@ jobs:
         run: |
           export LABFLOW_DEMO_PASSWORD="$(python3 -c 'import re; from pathlib import Path; print(re.search(r"[|] `admin_demo` [|] `([^`]+)`", Path("README.md").read_text(encoding="utf-8")).group(1))')"
           python3 scripts/resource_e2e_smoke.py
-          docker compose restart database
+          python3 scripts/lab_e2e_smoke.py
+          export LABFLOW_SMOKE_RECORD="$RUNNER_TEMP/labflow-smoke.json"
+          python3 scripts/artifact_e2e_smoke.py
+          python3 scripts/e2e_smoke.py
+          docker compose restart database minio
           for attempt in $(seq 1 30); do
             if docker compose exec -T database pg_isready -U labflow -d labflow > /dev/null; then break; fi
             sleep 2
           done
           count=$(docker compose exec -T database psql -U labflow -d labflow -Atc "select count(*) from lab_resources where name like 'smoke-%'")
           test "$count" -ge 1
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:8080/actuator/health > /dev/null; then break; fi
+            sleep 2
+          done
+          python3 scripts/artifact_e2e_smoke.py --verify-persistence
       - name: 输出失败日志
         if: failure()
         run: docker compose logs --no-color

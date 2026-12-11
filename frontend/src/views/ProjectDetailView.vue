@@ -2,6 +2,7 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import AppLayout from '../components/AppLayout.vue'
+import PageHeading from '../components/PageHeading.vue'
 import { apiErrorMessage } from '../api/http'
 import {
   addProjectMember,
@@ -90,7 +91,8 @@ function reopen() {
 
 function requestClose() {
   if (!project.value) return
-  const note = window.prompt('结项说明（可选）') ?? undefined
+  const note = window.prompt('请填写结项说明（必填）')?.trim()
+  if (!note) return
   run(() => requestCloseProject(projectId, { closeNote: note, version: project.value!.version }))
 }
 
@@ -130,26 +132,26 @@ onMounted(load)
     <p v-if="error" class="error" role="alert">{{ error }}</p>
     <p v-if="loading" class="muted">加载中…</p>
 
+    <PageHeading v-if="project" :title="project.name" :description="project.objective || '暂无目标说明'">
+      <template #context><RouterLink to="/projects" class="page-context">← 科研项目</RouterLink></template>
+      <template #actions><span :class="statusTagClass(project.status)">{{ projectStatusLabel[project.status] }}</span></template>
+    </PageHeading>
+
     <div v-if="project" class="stack">
-      <section class="card">
-        <div class="toolbar" style="justify-content: space-between; margin-bottom: 8px">
-          <div>
-            <h2 style="margin: 0">{{ project.name }}</h2>
-            <div class="muted" style="font-size: 13px">{{ project.objective || '暂无目标说明' }}</div>
-          </div>
-          <span :class="statusTagClass(project.status)">{{ projectStatusLabel[project.status] }}</span>
+      <section class="card project-summary">
+        <dl class="project-facts">
+          <div><dt>计划开始</dt><dd>{{ formatDate(project.plannedStart) }}</dd></div>
+          <div><dt>计划结束</dt><dd>{{ formatDate(project.plannedEnd) }}</dd></div>
+          <div><dt>负责人</dt><dd>用户 {{ project.leaderId }}</dd></div>
+        </dl>
+        <div class="project-progress">
+          <strong>任务进度</strong>
+          <span>{{ detail?.progress.percent ?? 0 }}%</span>
         </div>
-
-        <p class="muted" style="font-size: 13px">
-          计划周期：{{ formatDate(project.plannedStart) }} ~ {{ formatDate(project.plannedEnd) }}
-          · 负责人 ID：{{ project.leaderId }} · 版本：v{{ project.version }}
-        </p>
-
-        <div class="progress"><span :style="{ width: `${detail?.progress.percent ?? 0}%` }"></span></div>
-        <p class="muted" style="font-size: 13px">
-          进度 {{ detail?.progress.percent ?? 0 }}%（已验收 {{ detail?.progress.done ?? 0 }} /
-          非取消任务 {{ detail?.progress.total ?? 0 }}）
-        </p>
+        <div class="progress" role="progressbar" aria-label="项目任务进度" :aria-valuenow="detail?.progress.percent ?? 0">
+          <span :style="{ width: `${detail?.progress.percent ?? 0}%` }"></span>
+        </div>
+        <p class="muted">已验收 {{ detail?.progress.done ?? 0 }} / 非取消任务 {{ detail?.progress.total ?? 0 }}</p>
 
         <div class="actions">
           <button
@@ -212,8 +214,9 @@ onMounted(load)
           >
             退回结项
           </button>
-          <RouterLink :to="`/tasks?projectId=${projectId}`">任务看板</RouterLink>
-          <RouterLink :to="`/reports?projectId=${projectId}`">周报</RouterLink>
+          <RouterLink class="action-link" :to="`/tasks?projectId=${projectId}`">任务看板</RouterLink>
+          <RouterLink class="action-link" :to="`/reports?projectId=${projectId}`">周报</RouterLink>
+          <RouterLink v-if="hasPermission('artifact:read')" class="action-link" :to="`/projects/${projectId}/artifacts`">成果与附件</RouterLink>
         </div>
       </section>
 

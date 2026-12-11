@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue'
+import AuthLayout from '../components/AuthLayout.vue'
 import { useRouter } from 'vue-router'
 import { register } from '../api/auth'
 import { apiErrorMessage } from '../api/http'
@@ -32,10 +33,8 @@ async function submit() {
 </script>
 
 <template>
-  <div class="auth-page">
-    <form class="card auth-card" @submit.prevent="submit">
-      <h1>注册账号</h1>
-      <p class="sub">新账号默认分配「科研人员」角色，需由实验室负责人邀请后才有项目范围</p>
+  <AuthLayout title="创建账号" description="注册后可由项目负责人邀请加入科研项目。">
+    <form @submit.prevent="submit">
       <p v-if="error" class="error" role="alert">{{ error }}</p>
       <div class="field">
         <label for="r-username">用户名</label>
@@ -60,5 +59,5 @@ async function submit() {
         <RouterLink to="/login">返回登录</RouterLink>
       </div>
     </form>
-  </div>
+  </AuthLayout>
 </template>

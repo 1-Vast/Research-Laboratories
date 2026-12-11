@@ -18,6 +18,7 @@ import type {
   ReviewDecision,
   TaskInfo,
   TaskStatus,
+  TaskAttachmentInfo,
   TaskSubmissionInfo,
 } from '../types'
 
@@ -97,7 +98,7 @@ export async function reopenProject(id: number, version: number): Promise<Projec
 
 export async function requestCloseProject(
   id: number,
-  payload: { closeNote?: string; version: number },
+  payload: { closeNote: string; version: number },
 ): Promise<ProjectInfo> {
   const { data } = await http.post<ApiResponse<ProjectInfo>>(`/projects/${id}/close-request`, payload)
   return data.data
@@ -171,7 +172,10 @@ export async function startTask(id: number, version: number): Promise<TaskInfo> 
   return data.data
 }
 
-export async function submitTask(id: number, payload: { content: string; version: number }): Promise<TaskInfo> {
+export async function submitTask(
+  id: number,
+  payload: { content?: string; version: number; attachmentIds?: string[] },
+): Promise<TaskInfo> {
   const { data } = await http.post<ApiResponse<TaskInfo>>(`/tasks/${id}/submit`, payload)
   return data.data
 }
@@ -194,11 +198,39 @@ export async function listTaskSubmissions(id: number): Promise<TaskSubmissionInf
   return data.data
 }
 
+export async function listStagedTaskAttachments(id: number): Promise<TaskAttachmentInfo[]> {
+  const { data } = await http.get<ApiResponse<TaskAttachmentInfo[]>>(`/tasks/${id}/attachments/staged`)
+  return data.data
+}
+
+export async function stageTaskAttachment(id: number, file: File): Promise<TaskAttachmentInfo> {
+  const body = new FormData()
+  body.append('file', file)
+  const { data } = await http.post<ApiResponse<TaskAttachmentInfo>>(`/tasks/${id}/attachments`, body, {
+    timeout: 60_000,
+  })
+  return data.data
+}
+
+export async function discardTaskAttachment(id: number, attachmentId: string): Promise<void> {
+  await http.delete(`/tasks/${id}/attachments/${attachmentId}`)
+}
+
+export async function downloadTaskAttachment(id: number, attachment: TaskAttachmentInfo): Promise<void> {
+  const { data } = await http.get<Blob>(`/tasks/${id}/attachments/${attachment.id}/content`, { responseType: 'blob' })
+  const url = URL.createObjectURL(data)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = attachment.fileName
+  link.click()
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
 // ---------------------------------------------------------------- 周报
 
 export async function listReports(
   projectId: number,
-  params: { authorId?: number; status?: ReportStatus; page: number; size: number },
+  params: { authorId?: number; status?: ReportStatus; weekStart?: string; page: number; size: number },
 ): Promise<PageResult<ReportInfo>> {
   const { data } = await http.get<ApiResponse<PageResult<ReportInfo>>>(`/projects/${projectId}/reports`, {
     params,

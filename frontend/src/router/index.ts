@@ -1,3 +1,4 @@
+import { isAxiosError } from 'axios'
 import { createRouter, createWebHistory } from 'vue-router'
 import LoginView from '../views/LoginView.vue'
 import RegisterView from '../views/RegisterView.vue'
@@ -10,6 +11,8 @@ import ProjectDetailView from '../views/ProjectDetailView.vue'
 import TasksView from '../views/TasksView.vue'
 import ReportsView from '../views/ReportsView.vue'
 import ResourcesView from '../views/ResourcesView.vue'
+import LabsView from '../views/LabsView.vue'
+import ArtifactsView from '../views/ArtifactsView.vue'
 import { authState, clearAuth, hasPermission, setToken, setUser } from '../stores/auth'
 import { fetchMe, tryRefresh } from '../api/auth'
 
@@ -45,6 +48,8 @@ const router = createRouter({
       meta: { permission: 'report:read' },
     },
     { path: '/resources', name: 'resources', component: ResourcesView, meta: { permission: 'resource:read' } },
+    { path: '/labs', name: 'labs', component: LabsView, meta: { anyPermission: ['lab:read', 'lab:create', 'lab:appoint', 'lab:member:manage'] } },
+    { path: '/projects/:id/artifacts', name: 'artifacts', component: ArtifactsView, meta: { permission: 'artifact:read' } },
     {
       path: '/admin/users',
       name: 'admin-users',
@@ -71,25 +76,24 @@ router.beforeEach(async (to) => {
   if (to.meta.public) {
     return true
   }
-  if (!authState.token) {
-    const refreshed = await tryRefresh()
-    if (!refreshed) {
+  try {
+    if (!authState.token) {
+      const refreshed = await tryRefresh()
+      if (!refreshed) return { path: '/login', query: { redirect: to.fullPath } }
+      setToken(refreshed.accessToken)
+      setUser(refreshed.user)
+    }
+    if (!authState.user) setUser(await fetchMe())
+  } catch (error) {
+    if (isAxiosError(error) && error.response?.status === 401) {
       clearAuth()
       return { path: '/login', query: { redirect: to.fullPath } }
     }
-    setToken(refreshed.accessToken)
-    setUser(refreshed.user)
-  }
-  if (!authState.user) {
-    try {
-      setUser(await fetchMe())
-    } catch {
-      clearAuth()
-      return { path: '/login' }
-    }
+    return { path: '/login', query: { redirect: to.fullPath, retrySession: '1' } }
   }
   const required = to.meta.permission as string | undefined
-  if (required && !hasPermission(required)) {
+  const anyPermission = to.meta.anyPermission as string[] | undefined
+  if ((required && !hasPermission(required)) || (anyPermission && !anyPermission.some(hasPermission))) {
     return { path: '/workbench' }
   }
   return true

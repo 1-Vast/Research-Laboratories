@@ -1,4 +1,4 @@
-import http from './http'
+import http, { refreshSession } from './http'
 import type { ApiResponse, LoginResult, MeInfo, UserInfo } from '../types'
 
 export async function login(username: string, password: string): Promise<LoginResult> {
@@ -32,10 +32,5 @@ export async function changePassword(currentPassword: string, newPassword: strin
 
 /** 页面刷新后尝试用 HttpOnly Cookie 换取新的 access token。 */
 export async function tryRefresh(): Promise<LoginResult | null> {
-  try {
-    const { data } = await http.post<ApiResponse<LoginResult>>('/auth/refresh')
-    return data.data
-  } catch {
-    return null
-  }
+  return refreshSession()
 }
