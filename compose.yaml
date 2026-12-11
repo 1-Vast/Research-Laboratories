@@ -30,6 +30,7 @@ services:
         condition: service_healthy
     environment:
       SPRING_PROFILES_ACTIVE: prod
+      JAVA_TOOL_OPTIONS: -Djava.security.properties=/app/container.security
       DB_URL: jdbc:postgresql://database:5432/labflow
       DB_USER: labflow
       DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}

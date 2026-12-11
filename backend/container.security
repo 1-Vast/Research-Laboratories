@@ -1,0 +1,3 @@
+# Container service IP addresses may change after a restart.
+networkaddress.cache.ttl=5
+networkaddress.cache.negative.ttl=0
