@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { nextTick, onMounted, reactive, ref } from 'vue'
+import { nextTick, onMounted, reactive, ref, watch } from 'vue'
+import { bookingRevision } from '../stores/bookingEvents'
 import AppLayout from '../components/AppLayout.vue'
 import PageHeading from '../components/PageHeading.vue'
 import { apiErrorMessage } from '../api/http'
@@ -34,17 +35,25 @@ async function loadResources() {
   resources.value = result.items
   resourceTotal.value = result.total
 }
+let latestRequest = 0
 async function loadBookings() {
   if (!hasPermission('booking:read')) return
+  const request = ++latestRequest
   const result = await listBookings({ labId: labId.value || undefined, page: bookingPage.value, size })
+  if (request !== latestRequest) return
   bookings.value = result.items
   bookingTotal.value = result.total
   const ids = [...new Set(result.items.map(booking => booking.resourceId))]
   const results = await Promise.allSettled(ids.map(id => getResource(id)))
+  if (request !== latestRequest) return
   bookingResourceNames.value = Object.fromEntries(results.flatMap((result, index) =>
     result.status === 'fulfilled' ? [[ids[index], result.value.name]] : [],
   ))
 }
+watch(bookingRevision, () => {
+  loadBookings().catch(err => { error.value = apiErrorMessage(err) })
+})
+
 async function run(action: () => Promise<unknown>) {
   busy.value = true
   error.value = ''

@@ -1,0 +1,142 @@
+package com.labflow.research;
+
+import com.labflow.research.application.BookingService;
+import com.labflow.research.application.command.CreateBookingCommand;
+import com.labflow.research.application.command.ReviewBookingCommand;
+import com.labflow.research.domain.ReviewDecision;
+import com.labflow.shared.error.BusinessException;
+import com.labflow.support.ApiTestSupport;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.WebSocket;
+import java.net.http.WebSocketHandshakeException;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.CompletionStage;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
+        properties = "spring.datasource.url=jdbc:h2:mem:booking_ws;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1")
+class BookingSocketTest extends ApiTestSupport {
+    @LocalServerPort int port;
+    @Autowired BookingService bookings;
+    @Autowired JdbcTemplate jdbc;
+    @Autowired TransactionTemplate transactions;
+    private final HttpClient client = HttpClient.newHttpClient();
+
+    private class Inbox implements WebSocket.Listener, AutoCloseable {
+        private final BlockingQueue<String> events = new LinkedBlockingQueue<>();
+        private final WebSocket socket;
+
+        Inbox(String... token) {
+            socket = client.newWebSocketBuilder().connectTimeout(Duration.ofSeconds(5))
+                    .subprotocols("labflow.v1", token)
+                    .buildAsync(URI.create("ws://127.0.0.1:" + port + "/api/v1/booking-events"), this).join();
+        }
+
+        @Override
+        public CompletionStage<?> onText(WebSocket socket, CharSequence data, boolean last) {
+            events.add(data.toString());
+            return WebSocket.Listener.super.onText(socket, data, last);
+        }
+
+        @Override
+        public CompletionStage<?> onClose(WebSocket socket, int code, String reason) {
+            events.add("closed " + code);
+            return null;
+        }
+
+        void expect(Long id, String status) throws Exception {
+            String message = events.poll(5, TimeUnit.SECONDS);
+            assertThat(message).isNotNull();
+            var notice = objectMapper.readTree(message);
+            assertThat(notice.size()).isEqualTo(3);
+            assertThat(notice.path("id").asLong()).isEqualTo(id);
+            assertThat(notice.path("status").asText()).isEqualTo(status);
+        }
+
+        @Override
+        public void close() {
+            socket.abort();
+        }
+    }
+
+    private Long user(String name) {
+        return jdbc.queryForObject("select id from users where username = ?", Long.class, name);
+    }
+
+    private Long apply(int hour) {
+        Long resource = jdbc.queryForObject("select min(id) from lab_resources", Long.class);
+        Instant start = Instant.parse("2027-02-01T00:00:00Z").plus(Duration.ofHours(hour));
+        return bookings.create(new CreateBookingCommand(resource, start, start.plusSeconds(3600), "测试用途"),
+                user("researcher_a")).id();
+    }
+
+    @Test
+    void refusesAnonymousAndUnauthorizedHandshakes() throws Exception {
+        assertHandshakeStatus(401);
+        assertHandshakeStatus(401, "invalid-token");
+        String admin = loginAsAdmin();
+        assertHandshakeStatus(403, admin);
+    }
+
+    private void assertHandshakeStatus(int expected, String... token) {
+        CompletionException failure = assertThrows(CompletionException.class, () -> new Inbox(token));
+        assertThat(failure.getCause()).isInstanceOf(WebSocketHandshakeException.class);
+        var handshake = (WebSocketHandshakeException) failure.getCause();
+        assertThat(handshake.getResponse().statusCode()).isEqualTo(expected);
+    }
+
+    @Test
+    void committedEventsAreScopedAndFailedApprovalsAreSilent() throws Exception {
+        try (Inbox pi = new Inbox(login("pi", DEMO_PASSWORD));
+             Inbox applicant = new Inbox(loginAsResearcher());
+             Inbox other = new Inbox(login("researcher_b", DEMO_PASSWORD))) {
+            transactions.executeWithoutResult(tx -> {
+                apply(8);
+                tx.setRollbackOnly();
+            });
+            Long id = apply(9);
+            pi.expect(id, "PENDING");
+            var approve = new ReviewBookingCommand(ReviewDecision.APPROVE, null, 0);
+            bookings.review(id, approve, user("pi"));
+            applicant.expect(id, "APPROVED");
+            Long duplicate = apply(9);
+            pi.expect(duplicate, "PENDING");
+            assertThatThrownBy(() -> bookings.review(duplicate, approve, user("pi")))
+                    .isInstanceOf(BusinessException.class);
+            bookings.review(duplicate, new ReviewBookingCommand(ReviewDecision.REJECT, "冲突", 0), user("pi"));
+            applicant.expect(duplicate, "REJECTED");
+            bookings.cancel(id, 1, user("researcher_a"));
+            pi.expect(id, "CANCELED");
+            assertThat(other.events.poll(300, TimeUnit.MILLISECONDS)).isNull();
+            assertThat(applicant.events).isEmpty();
+        }
+    }
+
+    @Test
+    void loggedOutConnectionCannotReceiveDecision() throws Exception {
+        String token = loginAsResearcher();
+        Long id = apply(12);
+        try (Inbox applicant = new Inbox(token)) {
+            postJsonWithToken("/api/v1/auth/logout", null, token).andExpect(status().isNoContent());
+            bookings.review(id, new ReviewBookingCommand(ReviewDecision.APPROVE, null, 0), user("pi"));
+            assertThat(applicant.events.poll(5, TimeUnit.SECONDS)).isEqualTo("closed 1008");
+        }
+    }
+}

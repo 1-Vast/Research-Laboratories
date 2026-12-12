@@ -137,3 +137,9 @@ Service 检查 lab/project 成员关系、负责人和作者。列表先按作�
 ```
 
 使用 Codex 和 `gpt-6.2-sol` 多代理，范围涉及实验室授权、项目及任务审批、成果与任务附件、前端、数据库迁移和测试。用户确认 `001` 是界面展示名称；上次出现的姓名来自模拟截图，仓库代码及本地数据中未发现同名账号，因此没有改动其他账号。实际贡献与人工复核仍需组员按真实情况填写。
+
+## 预约实时通知（2026-12-12）
+
+在讨论用独立分支实现 WebSocket 预约通知、通过 PR 交给队友评审后，用户的原始指令为「可以，请你帮我完成」。
+
+Codex 修改了 `BookingService`、`BookingChanged`、`BookingSocket`、`BookingSocketConfig`、JWT 握手认证、前端 `bookingEvents.ts`、`App.vue`、`ResourcesView.vue` 和代理配置，并增加 `BookingSocketTest`。自动检查包括完整后端测试、前端构建和三个独立浏览器会话联调。人工修改和评审意见由实际参与者按 PR 记录补充。

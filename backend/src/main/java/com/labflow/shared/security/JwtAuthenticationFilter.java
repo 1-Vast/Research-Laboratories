@@ -34,7 +34,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
             throws ServletException, IOException {
-        String header = request.getHeader("Authorization");
+        String header = authorizationHeader(request);
         if (header == null || header.isBlank()) {
             filterChain.doFilter(request, response);
             return;
@@ -59,5 +59,20 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             return;
         }
         filterChain.doFilter(request, response);
+    }
+
+    private String authorizationHeader(HttpServletRequest request) {
+        String header = request.getHeader("Authorization");
+        // Browser WebSocket clients cannot set Authorization. Only the handshake may
+        // supply a second protocol entry with the token. Never put it in the URL.
+        if (header != null || !"websocket".equalsIgnoreCase(request.getHeader("Upgrade"))
+                || !SecurityConfig.BOOKING_EVENTS.equals(request.getRequestURI())) {
+            return header;
+        }
+        String protocols = request.getHeader("Sec-WebSocket-Protocol");
+        if (protocols == null) return null;
+        String[] parts = protocols.split(",", 2);
+        if (parts.length != 2 || !"labflow.v1".equals(parts[0].trim())) return null;
+        return BEARER_PREFIX + parts[1].trim();
     }
 }
