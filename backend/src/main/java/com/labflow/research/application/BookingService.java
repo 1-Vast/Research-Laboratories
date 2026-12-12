@@ -15,6 +15,7 @@ import com.labflow.shared.api.SortSpec;
 import com.labflow.shared.audit.AuditRecorder;
 import com.labflow.shared.error.BusinessException;
 import com.labflow.shared.error.ErrorCode;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -39,14 +40,17 @@ public class BookingService {
     private final LabScopeRepository labScope;
     private final Clock clock;
     private final AuditRecorder audit;
+    private final ApplicationEventPublisher events;
 
     public BookingService(BookingRepository bookings, ResourceRepository resources,
-                          LabScopeRepository labScope, Clock clock, AuditRecorder audit) {
+                          LabScopeRepository labScope, Clock clock, AuditRecorder audit,
+                          ApplicationEventPublisher events) {
         this.bookings = bookings;
         this.resources = resources;
         this.labScope = labScope;
         this.clock = clock;
         this.audit = audit;
+        this.events = events;
     }
 
     @Transactional(readOnly = true)
@@ -77,6 +81,7 @@ public class BookingService {
                 command.purpose(), Instant.now(clock)));
         audit.record(actorId, "booking.create", "resource_booking", saved.id(), AuditRecorder.RESULT_SUCCESS,
                 "resourceId=" + saved.resourceId());
+        events.publishEvent(new BookingChanged(saved));
         return saved;
     }
 
@@ -95,6 +100,7 @@ public class BookingService {
         ResourceBooking saved = bookings.save(booking);
         audit.record(actorId, "booking.cancel", "resource_booking", id, AuditRecorder.RESULT_SUCCESS,
                 "status=" + saved.status());
+        events.publishEvent(new BookingChanged(saved));
         return saved;
     }
 
@@ -124,6 +130,7 @@ public class BookingService {
         ResourceBooking saved = bookings.save(booking);
         audit.record(actorId, "booking.review", "resource_booking", id, AuditRecorder.RESULT_SUCCESS,
                 "decision=" + command.decision());
+        events.publishEvent(new BookingChanged(saved));
         return saved;
     }
 
