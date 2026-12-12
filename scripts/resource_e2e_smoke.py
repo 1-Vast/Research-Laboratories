@@ -41,7 +41,7 @@ def login(name):
     return result["data"]["accessToken"]
 
 
-pi, member, outsider = (login(name) for name in ("pi_demo", "researcher_a", "researcher_b"))
+pi, member, outsider = (login(name) for name in ("pi", "researcher_a", "researcher_b"))
 status, result = call("GET", "/labs", pi)
 check("PI labs", status, 200)
 lab = result["data"][0]["id"]

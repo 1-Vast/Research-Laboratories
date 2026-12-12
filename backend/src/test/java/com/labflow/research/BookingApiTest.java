@@ -27,7 +27,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  */
 class BookingApiTest extends ApiTestSupport {
 
-    private static final String PI = "pi_demo";
+    private static final String PI = "pi";
     private static final String RESEARCHER_A = "researcher_a";
     private static final String RESEARCHER_B = "researcher_b";
 

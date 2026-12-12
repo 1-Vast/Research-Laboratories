@@ -28,7 +28,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 public abstract class ApiTestSupport {
 
     protected static final String DEMO_PASSWORD = "Labflow@2026";
-    protected static final String ADMIN_USERNAME = "admin_demo";
+    protected static final String ADMIN_USERNAME = "admin";
     protected static final String RESEARCHER_USERNAME = "researcher_a";
 
     @Autowired

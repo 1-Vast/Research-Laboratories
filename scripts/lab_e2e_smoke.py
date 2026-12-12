@@ -71,8 +71,8 @@ def main():
     password = os.environ.get("LABFLOW_DEMO_PASSWORD")
     if not password:
         raise SystemExit("Set LABFLOW_DEMO_PASSWORD for the disposable test database.")
-    admin = login("admin_demo", password)
-    pi = login("pi_demo", password)
+    admin = login("admin", password)
+    pi = login("pi", password)
     researcher = login("researcher_a", password)
     outsider = login("researcher_b", password)
 
@@ -81,7 +81,7 @@ def main():
     other_lab = create_lab(admin, f"SMOKE-B-{suffix}")
     request("PI cannot manage unassigned lab", "GET", f"{lab}/members", 403, pi, code="LAB_SCOPE_FORBIDDEN")
 
-    pi_id = candidate(lab, admin, "pi_demo", for_appointment=True)
+    pi_id = candidate(lab, admin, "pi", for_appointment=True)
     request("appoint PI", "PATCH", f"{lab}/pi", 200, admin, {"userId": pi_id})
     request(
         "PI cannot manage another unassigned lab", "GET", f"{other_lab}/members", 403, pi,

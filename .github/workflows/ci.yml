@@ -97,7 +97,7 @@ jobs:
           curl --fail --silent http://127.0.0.1:8080/resources | grep -q '<div id="app">'
       - name: 验证预约接口和数据库持久化
         run: |
-          export LABFLOW_DEMO_PASSWORD="$(python3 -c 'import re; from pathlib import Path; print(re.search(r"[|] `admin_demo` [|] `([^`]+)`", Path("README.md").read_text(encoding="utf-8")).group(1))')"
+          export LABFLOW_DEMO_PASSWORD="$(python3 -c 'import re; from pathlib import Path; print(re.search(r"[|] `admin` [|] `([^`]+)`", Path("README.md").read_text(encoding="utf-8")).group(1))')"
           python3 scripts/resource_e2e_smoke.py
           python3 scripts/lab_e2e_smoke.py
           export LABFLOW_SMOKE_RECORD="$RUNNER_TEMP/labflow-smoke.json"

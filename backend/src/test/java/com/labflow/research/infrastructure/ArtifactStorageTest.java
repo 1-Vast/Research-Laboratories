@@ -29,7 +29,7 @@ class ArtifactStorageTest {
     @Test
     void lazilyCreatesBucketOnceWithoutSettingAnAnonymousPolicy() throws Exception {
         MinioClient client = mock(MinioClient.class);
-        ArtifactStorage storage = new ArtifactStorage(client, "private-artifacts");
+        MinioArtifactStorage storage = new MinioArtifactStorage(client, "private-artifacts");
         verifyNoInteractions(client);
         when(client.bucketExists(any(BucketExistsArgs.class))).thenReturn(false);
         when(client.getBucketPolicy(any(GetBucketPolicyArgs.class))).thenReturn("");
@@ -46,7 +46,7 @@ class ArtifactStorageTest {
     @Test
     void connectionFailureDoesNotPreventLaterRetry() throws Exception {
         MinioClient client = mock(MinioClient.class);
-        ArtifactStorage storage = new ArtifactStorage(client, "private-artifacts");
+        MinioArtifactStorage storage = new MinioArtifactStorage(client, "private-artifacts");
         when(client.bucketExists(any(BucketExistsArgs.class))).thenThrow(new IOException("offline")).thenReturn(true);
         when(client.getBucketPolicy(any(GetBucketPolicyArgs.class))).thenReturn("");
 
@@ -61,7 +61,7 @@ class ArtifactStorageTest {
 
     @Test
     void unconfiguredStorageProducesARequestTimeBusinessError() {
-        ArtifactStorage storage = new ArtifactStorage("", "", "", "private-artifacts");
+        MinioArtifactStorage storage = new MinioArtifactStorage("", "", "", "private-artifacts");
         assertThatThrownBy(storage::prepare).isInstanceOf(BusinessException.class)
                 .hasMessage("成果附件存储尚未配置");
     }
@@ -76,7 +76,7 @@ class ArtifactStorageTest {
             """})
     void rejectsExistingPolicyWithoutChangingIt(String policy) throws Exception {
         MinioClient client = mock(MinioClient.class);
-        ArtifactStorage storage = new ArtifactStorage(client, "private-artifacts");
+        MinioArtifactStorage storage = new MinioArtifactStorage(client, "private-artifacts");
         when(client.bucketExists(any(BucketExistsArgs.class))).thenReturn(true);
         when(client.getBucketPolicy(any(GetBucketPolicyArgs.class))).thenReturn(policy);
 
@@ -90,7 +90,7 @@ class ArtifactStorageTest {
     @Test
     void rechecksPolicyBeforeDownloadsWhenPolicyChanges() throws Exception {
         MinioClient client = mock(MinioClient.class);
-        ArtifactStorage storage = new ArtifactStorage(client, "private-artifacts");
+        MinioArtifactStorage storage = new MinioArtifactStorage(client, "private-artifacts");
         when(client.bucketExists(any(BucketExistsArgs.class))).thenReturn(true);
         when(client.getBucketPolicy(any(GetBucketPolicyArgs.class))).thenReturn("", """
                 {"Statement":[{"Effect":"Allow","Principal":"*","Action":"s3:GetObject",
@@ -106,7 +106,7 @@ class ArtifactStorageTest {
     @Test
     void deniesUseWhenBucketPolicyReadIsForbidden() throws Exception {
         MinioClient client = mock(MinioClient.class);
-        ArtifactStorage storage = new ArtifactStorage(client, "private-artifacts");
+        MinioArtifactStorage storage = new MinioArtifactStorage(client, "private-artifacts");
         when(client.bucketExists(any(BucketExistsArgs.class))).thenReturn(true);
         ErrorResponseException denied = mock(ErrorResponseException.class);
         ErrorResponse error = mock(ErrorResponse.class);

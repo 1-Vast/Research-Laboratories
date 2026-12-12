@@ -167,8 +167,24 @@ textarea {
 .auth-card button.primary { min-height: 44px; }
 .auth-demo { margin-top: 22px; color: var(--muted); font-size: 13px; }
 .auth-demo summary { cursor: pointer; color: var(--brand-dark); font-weight: 650; }
-.auth-demo dl { display: grid; grid-template-columns: max-content 1fr; gap: 5px 15px; }
-.auth-demo dd { margin: 0; overflow-wrap: anywhere; }
+.demo-accounts { display: grid; gap: 6px; }
+.demo-accounts button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px;
+  text-align: left;
+  padding: 8px 12px;
+  font-weight: 650;
+  border-color: var(--border);
+}
+.demo-accounts button[aria-pressed='true'] {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+}
+.demo-accounts small { display: block; font-size: 12px; font-weight: 400; color: var(--muted); }
+.demo-accounts code { color: var(--brand-dark); }
 
 h1 {
   margin: 0 0 6px;

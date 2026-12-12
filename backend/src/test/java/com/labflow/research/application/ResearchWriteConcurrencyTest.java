@@ -57,7 +57,7 @@ class ResearchWriteConcurrencyTest {
     private TaskRepositoryAdapter tasks;
     @Test
     void competingProjectEditsRejectTheStaleVersion() throws Exception {
-        long leader = userId("leader_demo");
+        long leader = userId("leader");
         Project project = createProject(leader);
         synchronizeProjectWrites(project.id());
 
@@ -70,7 +70,7 @@ class ResearchWriteConcurrencyTest {
 
     @Test
     void competingTaskEditsRejectTheStaleVersion() throws Exception {
-        long leader = userId("leader_demo");
+        long leader = userId("leader");
         Project project = activateProject(leader);
         long id = taskService.create(project.id(), new CreateTaskCommand(leader, "Original", null, null, null), leader).id();
         CyclicBarrier barrier = new CyclicBarrier(2);
@@ -86,7 +86,7 @@ class ResearchWriteConcurrencyTest {
 
     @Test
     void competingReportEditsRejectTheStaleVersion() throws Exception {
-        long leader = userId("leader_demo");
+        long leader = userId("leader");
         Project project = createProject(leader);
         long id = reportService.create(project.id(),
                 new CreateReportCommand(LocalDate.of(2027, 6, 1), "Original work", null, "Next week", null), leader).id();
@@ -101,7 +101,7 @@ class ResearchWriteConcurrencyTest {
 
     @Test
     void taskCreationCannotRacePastTheOpenTaskCheckOnProjectClose() throws Exception {
-        long leader = userId("leader_demo");
+        long leader = userId("leader");
         Project project = activateProject(leader);
         publishDeliverable(project.id(), leader);
         synchronizeProjectWrites(project.id());
@@ -120,8 +120,8 @@ class ResearchWriteConcurrencyTest {
 
     @Test
     void reportEditWaitingForProjectArchivalCannotWriteAfterCommit() throws Exception {
-        long leader = userId("leader_demo");
-        long pi = userId("pi_demo");
+        long leader = userId("leader");
+        long pi = userId("pi");
         Project project = activateProject(leader);
         publishDeliverable(project.id(), leader);
         long reportId = reportService.create(project.id(),
@@ -170,7 +170,7 @@ class ResearchWriteConcurrencyTest {
                                        version, created_at, updated_at)
                 VALUES (?, ?, 'Deliverable', 'EXPERIMENT_REPORT', 'PUBLISHED', ?,
                         2, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
-                """, projectId, leader, userId("pi_demo"));
+                """, projectId, leader, userId("pi"));
     }
 
     private Project createProject(long leader) {
@@ -182,7 +182,7 @@ class ResearchWriteConcurrencyTest {
         Project project = createProject(leader);
         Project pending = projectService.submit(project.id(), project.version(), leader);
         return projectService.approve(project.id(),
-                new ReviewProjectCommand(ReviewDecision.APPROVE, null, pending.version()), userId("pi_demo"));
+                new ReviewProjectCommand(ReviewDecision.APPROVE, null, pending.version()), userId("pi"));
     }
 
     private void synchronizeProjectWrites(long id) {

@@ -46,8 +46,8 @@ class ArtifactApiTest extends ApiTestSupport {
     void approvalsFollowAuthorAndProjectScope() throws Exception {
         long project = activeProject();
         String member = loginAsResearcher();
-        String leader = login("leader_demo", DEMO_PASSWORD);
-        String pi = login("pi_demo", DEMO_PASSWORD);
+        String leader = login("leader", DEMO_PASSWORD);
+        String pi = login("pi", DEMO_PASSWORD);
         String outsider = login("researcher_b", DEMO_PASSWORD);
         long artifact = create(project, member);
 
@@ -156,7 +156,7 @@ class ArtifactApiTest extends ApiTestSupport {
     }
 
     private long activeProject() {
-        long leader = userId("leader_demo");
+        long leader = userId("leader");
         String name = "Artifact test " + UUID.randomUUID();
         jdbc.update("""
                 INSERT INTO projects (lab_id, leader_id, name, status, created_at, updated_at)

@@ -140,7 +140,7 @@ class SecurityHardeningApiTest extends ApiTestSupport {
     @Test
     @DisplayName("审计查询按作用域收敛：PI 只能看到本人记录")
     void auditQueryIsScopedForNonAdmin() throws Exception {
-        String piToken = login("pi_demo", DEMO_PASSWORD);
+        String piToken = login("pi", DEMO_PASSWORD);
         long piId = userIdOf(piToken);
 
         MvcResult audit = mockMvc.perform(get("/api/v1/admin/audit-events?size=20")

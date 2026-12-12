@@ -131,7 +131,7 @@ class PostgresApiTest {
         assertThat(count("permissions")).isEqualTo(49);
         Integer seededUsers = jdbcTemplate.queryForObject("""
                 select count(*) from users
-                where username in ('admin_demo','pi_demo','leader_demo','researcher_a','researcher_b')
+                where username in ('admin','pi','leader','researcher_a','researcher_b')
                 """, Integer.class);
         assertThat(seededUsers).isEqualTo(5);
         assertThat(count("labs")).isEqualTo(2);
@@ -207,7 +207,7 @@ class PostgresApiTest {
     @Test
     @DisplayName("禁用账号在 PostgreSQL 上立即失效（auth_version + 会话吊销）")
     void disablingUserInvalidatesTokenOnPostgres() throws Exception {
-        String adminToken = login("admin_demo", DEMO_PASSWORD);
+        String adminToken = login("admin", DEMO_PASSWORD);
         String username = "pgdisable" + UUID.randomUUID().toString().replace("-", "").substring(0, 8);
         long userId = register(username);
         String userToken = login(username, "Passw0rd1");
@@ -229,7 +229,7 @@ class PostgresApiTest {
     @Test
     @DisplayName("动态权限与审计在 PostgreSQL 上生效")
     void dynamicPermissionAndAuditWorkOnPostgres() throws Exception {
-        String adminToken = login("admin_demo", DEMO_PASSWORD);
+        String adminToken = login("admin", DEMO_PASSWORD);
         String roleCode = "PG_ROLE_" + UUID.randomUUID().toString().replace("-", "").substring(0, 6).toUpperCase();
         MvcResult createdRole = mockMvc.perform(post("/api/v1/admin/roles")
                         .header("Authorization", "Bearer " + adminToken)
@@ -273,10 +273,10 @@ class PostgresApiTest {
     @Transactional
     void bookingListSupportsOptionalTimeFiltersAndScopesOnPostgres() throws Exception {
         insertBooking("researcher_a", "First", "2027-07-01T09:00:00Z", "2027-07-01T10:00:00Z");
-        insertBooking("leader_demo", "Colleague", "2027-07-01T10:00:00Z", "2027-07-01T11:00:00Z");
+        insertBooking("leader", "Colleague", "2027-07-01T10:00:00Z", "2027-07-01T11:00:00Z");
         insertBooking("researcher_a", "Second", "2027-07-01T11:00:00Z", "2027-07-01T12:00:00Z");
         String applicant = login("researcher_a", DEMO_PASSWORD);
-        String pi = login("pi_demo", DEMO_PASSWORD);
+        String pi = login("pi", DEMO_PASSWORD);
         String outsider = login("researcher_b", DEMO_PASSWORD);
 
         mockMvc.perform(get("/api/v1/bookings").param("page", "1").param("size", "1")
@@ -324,7 +324,7 @@ class PostgresApiTest {
 
     @Test
     void reportUpdateAndTaskDeletionCannotDeadlockOnPostgres() throws Exception {
-        Long leader = jdbcTemplate.queryForObject("select id from users where username = 'leader_demo'", Long.class);
+        Long leader = jdbcTemplate.queryForObject("select id from users where username = 'leader'", Long.class);
         Project project = createActiveProject(leader);
         ExecutorService worker = Executors.newSingleThreadExecutor();
         try {
@@ -365,7 +365,7 @@ class PostgresApiTest {
 
     @Test
     void reportUpdateCanRetainReplaceAndClearTaskLinksOnPostgres() {
-        Long leader = jdbcTemplate.queryForObject("select id from users where username = 'leader_demo'", Long.class);
+        Long leader = jdbcTemplate.queryForObject("select id from users where username = 'leader'", Long.class);
         Project project = createActiveProject(leader);
         try {
             Long first = taskService.create(project.id(), new CreateTaskCommand(leader, "First", null, null, null),
@@ -389,13 +389,13 @@ class PostgresApiTest {
     @Test
     @Transactional
     void reportListSupportsOptionalWeekFilterOnPostgres() throws Exception {
-        Long leader = jdbcTemplate.queryForObject("select id from users where username = 'leader_demo'", Long.class);
+        Long leader = jdbcTemplate.queryForObject("select id from users where username = 'leader'", Long.class);
         Project project = createActiveProject(leader);
         reportService.create(project.id(),
                 new CreateReportCommand(LocalDate.of(2027, 6, 1), "First week", null, null, null), leader);
         reportService.create(project.id(),
                 new CreateReportCommand(LocalDate.of(2027, 6, 8), "Second week", null, null, null), leader);
-        String token = login("leader_demo", DEMO_PASSWORD);
+        String token = login("leader", DEMO_PASSWORD);
         String path = "/api/v1/projects/" + project.id() + "/reports";
 
         mockMvc.perform(get(path).param("size", "1").header("Authorization", "Bearer " + token))
@@ -412,7 +412,7 @@ class PostgresApiTest {
 
     private Project createActiveProject(Long leader) {
         Long lab = jdbcTemplate.queryForObject("select id from labs where code = 'LAB-A'", Long.class);
-        Long pi = jdbcTemplate.queryForObject("select id from users where username = 'pi_demo'", Long.class);
+        Long pi = jdbcTemplate.queryForObject("select id from users where username = 'pi'", Long.class);
         Project project = projectService.create(new CreateProjectCommand(lab, "Report task links", null, null, null), leader);
         Project pending = projectService.submit(project.id(), project.version(), leader);
         return projectService.approve(project.id(), new ReviewProjectCommand(ReviewDecision.APPROVE, null,

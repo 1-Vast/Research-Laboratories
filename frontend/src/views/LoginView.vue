@@ -18,6 +18,19 @@ const redirect = computed(() => {
     : '/workbench'
 })
 const loading = ref(false)
+const demoAccounts = [
+  { name: 'leader', role: '项目负责人', action: '立项与派发任务' },
+  { name: 'pi', role: '实验室负责人', action: '审批与成员维护' },
+  { name: 'researcher_a', role: '科研人员 A', action: '交付任务与成果' },
+  { name: 'researcher_b', role: '科研人员 B', action: '查看实验室 B' },
+  { name: 'admin', role: '系统管理员', action: '管理账号与实验室' },
+]
+
+function selectAccount(name: string) {
+  username.value = name
+  password.value = 'Labflow@2026'
+  error.value = ''
+}
 
 async function submit() {
   error.value = ''
@@ -58,14 +71,16 @@ async function submit() {
         <RouterLink to="/register">注册新账号</RouterLink>
       </div>
       <details class="auth-demo">
-        <summary>查看演示账号</summary>
-        <p>演示口令：<code>Labflow@2026</code></p>
-        <dl>
-          <dt>管理员</dt><dd>admin_demo</dd>
-          <dt>实验室负责人</dt><dd>pi_demo</dd>
-          <dt>项目负责人</dt><dd>leader_demo</dd>
-          <dt>科研人员</dt><dd>researcher_a、researcher_b</dd>
-        </dl>
+        <summary>选择演示身份</summary>
+        <p>点选身份填入账号和初始密码，再点击登录。</p>
+        <div class="demo-accounts">
+          <button v-for="account in demoAccounts" :key="account.name" type="button"
+                  :disabled="loading" :aria-pressed="username === account.name"
+                  @click="selectAccount(account.name)">
+            <span>{{ account.role }}<small>{{ account.action }}</small></span>
+            <code>{{ account.name }}</code>
+          </button>
+        </div>
       </details>
     </form>
   </AuthLayout>

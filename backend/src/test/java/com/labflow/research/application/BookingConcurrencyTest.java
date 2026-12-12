@@ -70,7 +70,7 @@ class BookingConcurrencyTest {
     @DisplayName("并发批准重叠时段：恰好一个成功，另一个返回 BOOKING_OVERLAP")
     void concurrentOverlappingApprovalsYieldSingleWinner() throws Exception {
         long labA = labId("LAB-A");
-        long piId = userId("pi_demo");
+        long piId = userId("pi");
         long applicantId = userId("researcher_a");
         long resourceId = createResource(labA, piId);
 
@@ -112,7 +112,7 @@ class BookingConcurrencyTest {
 
     @Test
     void concurrentApprovalsOfOneBookingRejectTheStaleVersion() throws Exception {
-        long piId = userId("pi_demo");
+        long piId = userId("pi");
         long applicantId = userId("researcher_a");
         long labId = labId("LAB-A");
         long resourceId = createResource(labId, piId);
@@ -146,7 +146,7 @@ class BookingConcurrencyTest {
 
     @Test
     void approvalWaitingForMemberRemovalSeesCommittedMembershipChange() throws Exception {
-        long piId = userId("pi_demo");
+        long piId = userId("pi");
         long applicantId = userId("researcher_a");
         String code = "VERIFY-BOOK-" + UUID.randomUUID().toString().substring(0, 8);
         long labId = labManagement.create(code, code, null, piId).id();

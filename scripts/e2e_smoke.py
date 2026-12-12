@@ -4,11 +4,12 @@
 用法：先启动 dev profile 后端，再执行 python scripts/e2e_smoke.py
 """
 import json
+import os
 import sys
 import urllib.error
 import urllib.request
 
-BASE = "http://127.0.0.1:8080/api/v1"
+BASE = os.environ.get("LABFLOW_TEST_URL", "http://127.0.0.1:8080/api/v1").rstrip("/")
 PASSWORD = "Labflow@2026"
 passed = []
 failed = []
@@ -55,11 +56,11 @@ def login(username):
 
 
 print("== 1. 登录五个账号 ==")
-leader = login("leader_demo")
-pi = login("pi_demo")
+leader = login("leader")
+pi = login("pi")
 researcher = login("researcher_a")
 outsider = login("researcher_b")
-admin = login("admin_demo")
+admin = login("admin")
 check("leader 登录", bool(leader), True)
 check("pi 登录", bool(pi), True)
 check("researcher 登录", bool(researcher), True)

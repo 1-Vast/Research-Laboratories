@@ -65,7 +65,7 @@ if '--verify-persistence' in sys.argv:
     sys.exit(0)
 
 
-leader, pi, member, outsider = (login(name) for name in ('leader_demo', 'pi_demo', 'researcher_a', 'researcher_b'))
+leader, pi, member, outsider = (login(name) for name in ('leader', 'pi', 'researcher_a', 'researcher_b'))
 lab = expect('GET', '/labs', leader, None, 200)[0]['id']
 member_id = expect('GET', '/me', member, None, 200)['id']
 project = expect('POST', '/projects', leader, {'labId': lab, 'name': 'artifact-smoke-' + uuid.uuid4().hex[:10]}, 201)

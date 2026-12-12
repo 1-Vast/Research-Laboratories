@@ -21,8 +21,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 class LabManagementApiTest extends ApiTestSupport {
     private static final String LABS = "/api/v1/labs";
-    private static final String PI = "pi_demo";
-    private static final String LEADER = "leader_demo";
+    private static final String PI = "pi";
+    private static final String LEADER = "leader";
 
     @Autowired
     private JdbcTemplate jdbc;
@@ -50,7 +50,7 @@ class LabManagementApiTest extends ApiTestSupport {
         long piId = userId(PI);
         appointment(lab, userId(RESEARCHER_USERNAME), admin).andExpect(status().isConflict());
         appointment(lab, piId, pi).andExpect(status().isForbidden());
-        getWithToken(LABS + "/" + lab + "/member-candidates?forAppointment=true&username=PI_DEMO", admin)
+        getWithToken(LABS + "/" + lab + "/member-candidates?forAppointment=true&username=PI", admin)
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data").value(piId));
         getWithToken(LABS + "/" + lab + "/member-candidates?forAppointment=true&username=", admin)
                 .andExpect(status().isBadRequest());

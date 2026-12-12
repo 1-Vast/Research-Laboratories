@@ -580,7 +580,7 @@ table(
     ["请求", "结果"],
     [
         ["GET /actuator/health", "200 {\"status\":\"UP\"}"],
-        ["POST /auth/login（admin_demo）", "200，code=OK，权限 7 项"],
+        ["POST /auth/login（admin）", "200，code=OK，权限 7 项"],
         ["GET /me（管理员）", "200，roles=[SYS_ADMIN]"],
         ["GET /admin/users?page=1&size=3", "200，total=5，items=3"],
         ["GET /admin/users（无令牌）", "401"],
@@ -595,7 +595,7 @@ table(
         ["GET /admin/audit-events（PI）", "200，仅本人记录（作用域收敛）"],
         ["GET /h2-console（dev）", "200（仅本地放行；测试/生产 401）"],
         ["PUT /me/password（改密）", "204；旧令牌 401；旧密码登录 401；新密码登录 200"],
-        ["访问日志", "request completed method=... status=200 duration=6ms user=admin_demo（含 traceId）"],
+        ["访问日志", "request completed method=... status=200 duration=6ms user=admin（含 traceId）"],
         ["PostgreSQL 集成测试", "临时 PG 16 实例上 Flyway 建 10 表、登录/退出/禁用/动态权限全通过"],
     ],
     widths=[8.0, 10.0],
@@ -643,9 +643,9 @@ doc.add_heading("11.1  演示账号（虚构数据）", level=2)
 table(
     ["用户名", "密码", "角色", "用途"],
     [
-        ["admin_demo", "Labflow@2026", "SYS_ADMIN", "用户/角色/权限管理、动态授权演示"],
-        ["pi_demo", "Labflow@2026", "PI", "实验室 A 负责人（第二阶段审批演示）"],
-        ["leader_demo", "Labflow@2026", "PROJECT_LEADER", "项目负责人（第二阶段任务演示）"],
+        ["admin", "Labflow@2026", "SYS_ADMIN", "用户/角色/权限管理、动态授权演示"],
+        ["pi", "Labflow@2026", "PI", "实验室 A 负责人（第二阶段审批演示）"],
+        ["leader", "Labflow@2026", "PROJECT_LEADER", "项目负责人（第二阶段任务演示）"],
         ["researcher_a", "Labflow@2026", "RESEARCHER", "实验室 A 科研人员"],
         ["researcher_b", "Labflow@2026", "RESEARCHER", "实验室 B，跨实验室负例对照"],
     ],

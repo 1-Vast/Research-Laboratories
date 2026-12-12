@@ -34,12 +34,12 @@ class LabMembershipRevocationApiTest extends ApiTestSupport {
 
     @Test
     void leavingLabRevokesArchivedAccessForLeaderAndMemberButRetainsHistory() throws Exception {
-        long leaderId = userId("leader_demo");
+        long leaderId = userId("leader");
         long memberId = userId(RESEARCHER_USERNAME);
-        long piId = userId("pi_demo");
-        String leader = login("leader_demo", DEMO_PASSWORD);
+        long piId = userId("pi");
+        String leader = login("leader", DEMO_PASSWORD);
         String member = loginAsResearcher();
-        String pi = login("pi_demo", DEMO_PASSWORD);
+        String pi = login("pi", DEMO_PASSWORD);
         ArchivedProject archive = archive(leaderId, memberId, piId);
         ArchivedProject other = archive(leaderId, memberId, piId);
         when(storage.open(anyString())).thenAnswer(invocation -> new ByteArrayInputStream(FILE_BYTES));
@@ -71,12 +71,12 @@ class LabMembershipRevocationApiTest extends ApiTestSupport {
 
     @Test
     void legacyActiveProjectMembershipCannotBypassInactiveLabMembershipOrSurviveLabReentry() throws Exception {
-        long leaderId = userId("leader_demo");
+        long leaderId = userId("leader");
         long memberId = userId(RESEARCHER_USERNAME);
-        String leader = login("leader_demo", DEMO_PASSWORD);
+        String leader = login("leader", DEMO_PASSWORD);
         String member = loginAsResearcher();
-        String pi = login("pi_demo", DEMO_PASSWORD);
-        ArchivedProject archive = archive(leaderId, memberId, userId("pi_demo"));
+        String pi = login("pi", DEMO_PASSWORD);
+        ArchivedProject archive = archive(leaderId, memberId, userId("pi"));
 
         // Simulate lab exits recorded by versions that left project memberships active.
         jdbc.update("update lab_members set active = false where lab_id = ? and user_id in (?, ?)",
