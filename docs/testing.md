@@ -16,9 +16,9 @@ mvnw.cmd verify
 > 本机验证使用 JDK 17 + Maven 3.9.11；CI 使用 GitHub Actions（Ubuntu + Temurin 17），每次推送自动执行同一命令。
 > 测试使用 H2 内存库并执行**真实 Flyway 迁移脚本**，因此同时验证了 DDL 与种子数据的可用性。
 
-## 2. 测试结果
+## 2. 测试结果（第二阶段历史基线）
 
-Redis 分支使用 JDK 17 执行 `mvnw.cmd -B -ntp clean verify`，365 个常规用例通过，零跳过。整体行覆盖率 93.58%（3526/3768），身份与科研 `application` 包中 11 个 `*Service` 类合计 94.42%（999/1058），覆盖率门禁通过。另有两项独立的真实 Redis 集成测试。
+2026-12-14 使用 JDK 17 执行 `mvnw.cmd -B -ntp clean verify`，352 个用例通过，零跳过。整体行覆盖率 93.17%（3409/3659），身份与科研 `application` 包中 11 个 `*Service` 类合计 93.82%（986/1051），覆盖率门禁通过。
 
 资源预约回归已在隔离库的 Edge 桌面窗口和 390 × 844 视口验证。复验时用同时属于两个实验室的账号，打开预约表单后切换实验室，再延迟返回旧实验室的资源和预约请求，确认旧表单关闭、旧结果不覆盖当前列表。先尝试已过去的时间，再在已有 12 条预约的第二页提交一条开始时间更早的未来预约，确认页面定位到首页对应编号，且审批后状态实时更新。接口另验证开始时间已过、结束时间仍在未来的请求返回 400。
 
@@ -299,6 +299,8 @@ JaCoCo 统计 `LINE_COVERED / (LINE_COVERED + LINE_MISSED)`，排除启动类、
 
 
 ## Redis 集成与故障回退
+
+Redis 分支使用 JDK 17 执行 `mvnw.cmd -B -ntp clean verify`，365 个常规用例通过，零跳过。整体行覆盖率 93.58%（3526/3768），身份与科研 `application` 包中 11 个 `*Service` 类合计 94.42%（999/1058），覆盖率门禁通过。另有两项独立的真实 Redis 集成测试。
 
 常规测试无需 Redis。现有 CI 使用 Compose 启动 Redis 7.4 并运行资源目录 HTTP 冒烟。验证缓存命中与共享计数需单独运行 `RedisIntegrationIT`。进入 `backend` 后执行以下命令，Windows 将 `./mvnw` 换为 `.\mvnw.cmd`。临时容器无需密码，请确保当前终端没有设置 `LABFLOW_REDIS_PASSWORD`。
 
