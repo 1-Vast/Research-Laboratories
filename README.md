@@ -3,7 +3,7 @@
 面向高校科研实验室的前后端分离协同管理系统：科研项目立项与结项、任务分派与验收、周报汇报、资源预约、成果与知识管理，以及基于授权数据的 AI 辅助科研服务。
 
 - 技术栈：**Vue 3 + TypeScript / Spring Boot 3.4 / Spring Security + JWT / PostgreSQL（本地 H2）**
-- 当前进度：立项、结项、任务交付、周报、成果及资源预约已接入前后端。预约支持 WebSocket 在线通知。预约和任务支持 [SMTP 邮件提醒](docs/SMTP邮件通知.md)。本分支通过 368 个用例，行覆盖率 93.18%。
+- 立项、结项、任务交付、周报、成果和资源预约均可在页面操作。预约申请、审批和取消支持 WebSocket 实时通知。扩展功能及验证方法见[附加分核对表](docs/任务书与附加分核对.md)。
 - 设计文档索引：[初步设计总览](docs/design/00-初步设计总览.md) · [架构设计](docs/design/01-架构设计.md) · [数据库设计](docs/design/02-数据库设计.md) · [权限设计](docs/design/03-权限设计.md) · [接口设计](docs/design/04-接口设计.md) · [实施计划](docs/design/05-实施计划.md)
 - 演示与验证：[演示脚本](docs/演示脚本.md)（8 分钟走完全链路，含越权负例与讲解要点） · [测试说明](docs/testing.md)
 - 进展记录：[log/](log/README.md)（按日期归档的开发日志与里程碑状态）
@@ -439,7 +439,7 @@ export JWT_SIGNING_KEY="$(openssl rand -base64 48)"   # 生产必须固定且保
 
 ### 9.5 Docker Compose 本地演示
 
-需要 Docker Engine 与 Compose。首次启动会构建前后端镜像、启动 PostgreSQL、MinIO 和 Mailpit 并自动迁移数据库。数据库与附件使用命名卷。仅在本机开放应用端口和 Mailpit 收件箱。
+首次启动时，Docker Compose 构建前后端镜像、启动 PostgreSQL 和 MinIO，并由后端执行数据库迁移。数据库和附件保存在命名卷中。服务清单见 [compose.yaml](compose.yaml)，映射的端口仅绑定本机。
 
 ```bash
 # 首次使用：复制配置模板（已有 .env 时不要覆盖），自行生成并填入随机密钥与数据库密码
@@ -494,9 +494,9 @@ python scripts/e2e_smoke.py                                             # 终端
 
 ### 11.2 结果（实测）
 
-- **368 个用例全部通过**，涵盖 MockMvc、领域与服务测试、WebSocket、隔离 SMTP、PostgreSQL 集成与并发测试。
+- 常规测试涵盖 MockMvc 接口、领域与服务逻辑、WebSocket 连接、PostgreSQL 集成与并发场景。
 - **真实 PostgreSQL 16 集成测试**：测试启动临时实例，执行与生产完全相同的 Flyway 脚本，验证建表、唯一约束、会话吊销、动态权限与审计
-- **整体行覆盖率 93.18%**（3550/3810 行）。身份及科研模块 `application` 包中 `*Service` 类合计 **93.93%**（990/1054 行），CI 要求整体行覆盖率 ≥85%。
+- CI 要求整体行覆盖率达到 85%。各功能分支的测试数量、行覆盖率及复验命令见[测试说明](docs/testing.md)。不同分支包含相同的基础用例，请以待验收提交的 JaCoCo 报告为准。
 - **端到端冒烟 76 项断言全通过**：五账号真实登录、项目/任务/周报三条工作流走完、交付快照不覆盖历史、周报列表回显关联任务、审批轨迹 2 条、审计动作齐全
 - 覆盖必测场景：注册重名、弱密码、登录成功/失败（统一提示）、**退出后旧令牌 401**、无权限 403、账号禁用、刷新令牌重放、**动态权限生效**、最后一个管理员保护、内置角色/被引用角色删除、**登录限流 429**、**来源校验**、**越权与失败登录审计留痕**、排序与分页边界；**业务侧**：草稿态建任务、过期版本 409、非成员读详情 403、负责人自批 403、非受派人开始任务 403、退回后重提快照历史、同周重复周报 409、提交后正文只读、存在未完成任务不允许结项
 - CI：GitHub Actions 每次推送执行 `mvnw verify` + 前端构建，[最近一次运行](https://github.com/1-Vast/Research-Laboratories/actions/workflows/ci.yml) 成功
@@ -515,7 +515,7 @@ python scripts/e2e_smoke.py                                             # 终端
 | --- | --- | --- |
 | 架构升级（DDD）+2 | **已具备** | 两个业务模块均按 `interfaces → application → domain ← infrastructure` 分层；领域层零 Spring 依赖（`Project`/`Task`/`Report` 为纯 POJO，可脱离容器单测）；跨模块只读访问通过端口（`LabScopeRepository`、`UserDirectory`）而非直接依赖对方实体 |
 | 安全增强 +1 | **已实现，申请** | ① 刷新令牌一次性轮换 + 重放检测吊销；② 登录失败限流 5 次/10 分钟 → 429；③ Cookie 接口来源校验；④ 退出登录服务端吊销会话，旧令牌立即 401；⑤ JWT 不携带权限，每次请求重载，改权限即时生效；⑥ **三层授权**（角色能力 + 实验室作用域 + 项目成员归属），任务/周报接口按 id 反查归属，防水平越权；⑦ 自审拦截（负责人不能批自己的项目、不能验收自己提交的任务、不能审核自己的周报）；⑧ 审计脱敏且按作用域收敛（PI 只看与自己相关的记录） |
-| 自动化测试进阶 +1 | **部分申请** | 368 个用例、93.18% 行覆盖率、真实 PostgreSQL 集成、76 项 HTTP 端到端断言。尚未将浏览器全流程测试接入 CI。 |
+| 自动化测试进阶 +1 | **部分申请** | CI 运行后端测试、前端构建和 Compose 启动冒烟。另有 76 项 HTTP 端到端断言，浏览器全流程测试尚未接入 CI。 |
 | WebSocket 实时通知（最多 +2） | 已实现预约通知 | `BookingSocket` 与 `frontend/src/stores/bookingEvents.ts`。验证申请、审批、取消和多 PI 同步，见[演示步骤](docs/演示脚本.md#预约实时通知)。 |
 | 外部系统（MinIO/SMTP）+0.5～1.5 | 已实现，待评定 | MinIO 私有附件与授权下载、SMTP 预约和任务提醒、持久化重试、Mailpit 本地收件 |
 | AI 集成 +1 | 未开始 | 第三阶段：后端适配器 + 授权数据 + 来源校验 |
@@ -560,7 +560,7 @@ python scripts/e2e_smoke.py                                             # 终端
 ├── backend/                 Spring Boot 后端（DDD 模块化单体）
 │   ├── src/main/java/com/labflow/{shared,identity,research}
 │   ├── src/main/resources/{application*.yml, db/migration/*.sql}
-│   └── src/test/java/com/labflow/**          368 个用例
+│   └── src/test/java/com/labflow/**          后端单元与集成测试
 ├── frontend/                Vue 3 + TypeScript 前端（11 个页面）
 │   └── src/{api,views,components,router,stores,utils}
 ├── docs/
