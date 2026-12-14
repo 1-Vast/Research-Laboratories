@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { isAxiosError } from 'axios'
-import { bookingRevision } from '../stores/bookingEvents'
+import { bookingRevision, dismissPendingBooking } from '../stores/bookingEvents'
 import AppLayout from '../components/AppLayout.vue'
 import PageHeading from '../components/PageHeading.vue'
 import { apiErrorMessage } from '../api/http'
@@ -43,6 +43,9 @@ async function loadBookings() {
   const result = await listBookings({ labId: labId.value || undefined, page: bookingPage.value, size })
   if (request !== latestRequest) return
   bookings.value = result.items
+  for (const booking of result.items) {
+    if (booking.status !== 'PENDING') dismissPendingBooking(booking.id)
+  }
   bookingTotal.value = result.total
   const ids = [...new Set(result.items.map(booking => booking.resourceId))]
   const results = await Promise.allSettled(ids.map(id => getResource(id)))
@@ -124,6 +127,7 @@ function review(booking: BookingInfo, decision: 'APPROVE' | 'REJECT') {
   run(async () => {
     try {
       await reviewBooking(booking.id, { decision, reason, version: booking.version })
+      dismissPendingBooking(booking.id)
     } catch (err) {
       // A peer may have reviewed while this page was disconnected. Never retry the write.
       if (isAxiosError(err) && err.response?.status === 409) await loadBookings()

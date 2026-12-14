@@ -9,8 +9,13 @@ type ListRefresh = Pick<BookingInfo, 'id' | 'version'> & { type: 'REFRESH' }
 // Each live change and each new connection triggers a fresh, authorized list request.
 export const bookingRevision = ref(0)
 
+const notice = ref<Notice | null>(null)
+
+export function dismissPendingBooking(id: number) {
+  if (notice.value?.id === id && notice.value.status === 'PENDING') notice.value = null
+}
+
 export function useBookingEvents() {
-  const notice = ref<Notice | null>(null)
   watch(
     [() => authState.token, () => authState.user?.id, () => hasPermission('booking:read')],
     ([token, userId, permitted], _, onCleanup) => {
@@ -55,7 +60,6 @@ export function useBookingEvents() {
           versions.set(change.id, change.version)
           bookingRevision.value++
           if ('type' in change) {
-            // A peer handled this request. Dismiss only its stale pending alert.
             if (notice.value?.id === change.id) notice.value = null
             return
           }

@@ -70,14 +70,14 @@ class BookingSocketTest extends ApiTestSupport {
             assertThat(notice.path("status").asText()).isEqualTo(status);
         }
 
-        void expectRefresh(Long id) throws Exception {
+        void expectRefresh(Long id, int version) throws Exception {
             String message = events.poll(5, TimeUnit.SECONDS);
-            assertThat(message).as("peer PI refresh for booking %s", id).isNotNull();
+            assertThat(message).as("silent refresh for booking %s", id).isNotNull();
             var refresh = objectMapper.readTree(message);
             assertThat(refresh.size()).isEqualTo(3);
             assertThat(refresh.path("type").asText()).isEqualTo("REFRESH");
             assertThat(refresh.path("id").asLong()).isEqualTo(id);
-            assertThat(refresh.path("version").asInt()).isEqualTo(1);
+            assertThat(refresh.path("version").asInt()).isEqualTo(version);
         }
 
         @Override
@@ -114,7 +114,9 @@ class BookingSocketTest extends ApiTestSupport {
 
     @Test
     void committedEventsAreScopedAndFailedApprovalsAreSilent() throws Exception {
-        try (Inbox pi = new Inbox(login("pi", DEMO_PASSWORD));
+        String piToken = login("pi", DEMO_PASSWORD);
+        try (Inbox pi = new Inbox(piToken);
+             Inbox secondTab = new Inbox(piToken);
              Inbox applicant = new Inbox(loginAsResearcher());
              Inbox other = new Inbox(login("researcher_b", DEMO_PASSWORD))) {
             transactions.executeWithoutResult(tx -> {
@@ -123,24 +125,34 @@ class BookingSocketTest extends ApiTestSupport {
             });
             Long id = apply(9);
             pi.expect(id, "PENDING");
+            applicant.expectRefresh(id, 0);
+            secondTab.expect(id, "PENDING");
             var approve = new ReviewBookingCommand(ReviewDecision.APPROVE, null, 0);
             bookings.review(id, approve, user("pi"));
             applicant.expect(id, "APPROVED");
+            pi.expectRefresh(id, 1);
+            secondTab.expectRefresh(id, 1);
             Long duplicate = apply(9);
             pi.expect(duplicate, "PENDING");
+            applicant.expectRefresh(duplicate, 0);
+            secondTab.expect(duplicate, "PENDING");
             assertThatThrownBy(() -> bookings.review(duplicate, approve, user("pi")))
                     .isInstanceOf(BusinessException.class);
             bookings.review(duplicate, new ReviewBookingCommand(ReviewDecision.REJECT, "冲突", 0), user("pi"));
             applicant.expect(duplicate, "REJECTED");
+            pi.expectRefresh(duplicate, 1);
+            secondTab.expectRefresh(duplicate, 1);
             bookings.cancel(id, 1, user("researcher_a"));
             pi.expect(id, "CANCELED");
+            secondTab.expect(id, "CANCELED");
+            applicant.expectRefresh(id, 2);
             assertThat(other.events.poll(300, TimeUnit.MILLISECONDS)).isNull();
             assertThat(applicant.events).isEmpty();
         }
     }
 
     @Test
-    void decisionsRefreshOnlyOtherActivePisInTheSameLab() throws Exception {
+    void decisionsRefreshOnlyActivePisInTheSameLab() throws Exception {
         String peerName = registerPi("LAB-A");
         String outsideName = registerPi("LAB-B");
         try (Inbox peer = new Inbox(login(peerName, "Passw0rd1"));
@@ -149,19 +161,22 @@ class BookingSocketTest extends ApiTestSupport {
              Inbox applicant = new Inbox(loginAsResearcher())) {
             Long first = apply(14);
             peer.expect(first, "PENDING");
+            applicant.expectRefresh(first, 0);
             bookings.review(first, new ReviewBookingCommand(ReviewDecision.APPROVE, null, 0), user("pi"));
             applicant.expect(first, "APPROVED");
-            peer.expectRefresh(first);
+            peer.expectRefresh(first, 1);
 
             Long second = apply(15);
             peer.expect(second, "PENDING");
+            applicant.expectRefresh(second, 0);
             var reject = new ReviewBookingCommand(ReviewDecision.REJECT, "维护", 0);
             bookings.review(second, reject, user("pi"));
             applicant.expect(second, "REJECTED");
-            peer.expectRefresh(second);
+            peer.expectRefresh(second, 1);
 
             Long third = apply(16);
             peer.expect(third, "PENDING");
+            applicant.expectRefresh(third, 0);
             jdbc.update("update lab_members set member_type = 'MEMBER' where user_id = ?", user(peerName));
             bookings.review(third, reject, user("pi"));
             applicant.expect(third, "REJECTED");

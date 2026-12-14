@@ -85,11 +85,6 @@ public class BookingSocket extends TextWebSocketHandler implements SubProtocolCa
     private void deliver(WebSocketSession session, BookingChanged event) {
         try {
             Authentication auth = (Authentication) session.getPrincipal();
-            // The actor already reloads after a successful request. Cancellation is by the applicant,
-            // even when the booking still carries its previous reviewer.
-            AuthPrincipal connected = (AuthPrincipal) auth.getPrincipal();
-            if (event != null && connected.userId().equals(
-                    event.isDecision() ? event.reviewerId() : event.applicantId())) return;
             AuthPrincipal user = authenticator.authenticate((String) auth.getCredentials());
             if (!user.hasAuthority("booking:read")) {
                 disconnect(session, CloseStatus.POLICY_VIOLATION);
@@ -100,7 +95,9 @@ public class BookingSocket extends TextWebSocketHandler implements SubProtocolCa
                 if (!applicant && (!user.hasAuthority("booking:review") || !labs.isPi(event.labId(), user.userId()))) {
                     return;
                 }
-                var notice = event.isDecision() && !applicant
+                // All sessions of the actor need a silent refresh, including other tabs.
+                boolean notify = event.isDecision() ? applicant : !applicant;
+                var notice = !notify
                         ? Map.of("id", event.id(), "type", "REFRESH", "version", event.version())
                         : Map.of("id", event.id(), "status", event.status(), "version", event.version());
                 session.sendMessage(new TextMessage(json.writeValueAsString(notice)));
