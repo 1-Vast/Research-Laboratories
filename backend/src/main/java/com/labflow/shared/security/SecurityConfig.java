@@ -30,6 +30,8 @@ import java.util.List;
 @EnableMethodSecurity
 public class SecurityConfig {
 
+    public static final String BOOKING_EVENTS = "/api/v1/booking-events";
+
     private static final String[] PUBLIC_ENDPOINTS = {
             "/api/v1/auth/register",
             "/api/v1/auth/login",
@@ -67,6 +69,7 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> {
                     auth.requestMatchers(HttpMethod.OPTIONS, "/**").permitAll();
                     auth.requestMatchers(PUBLIC_ENDPOINTS).permitAll();
+                    auth.requestMatchers(HttpMethod.GET, BOOKING_EVENTS).hasAuthority("booking:read");
                     if (devProfile) {
                         auth.requestMatchers("/h2-console/**").permitAll();
                     }
