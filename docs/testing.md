@@ -16,6 +16,10 @@ mvnw.cmd verify
 > 本机验证使用 JDK 17 + Maven 3.9.11；CI 使用 GitHub Actions（Ubuntu + Temurin 17），每次推送自动执行同一命令。
 > 测试使用 H2 内存库并执行**真实 Flyway 迁移脚本**，因此同时验证了 DDL 与种子数据的可用性。
 
+## SMTP 邮件验证
+
+在 SMTP 分支使用 JDK 17 运行 `mvnw.cmd -B -ntp clean verify`，368 项通过，零跳过，行覆盖率 93.18%（3550/3810）。测试使用本机回环地址的 GreenMail，覆盖预约、任务、事务回滚、幂等、并发领取、旧事件、权限撤销和失败重试。另用 Mailpit 1.35.1 验证断连后重启应用再收件，详见 [SMTP 邮件通知](SMTP邮件通知.md)。
+
 ## 2. 测试结果（第二阶段历史基线）
 
 2026-12-14 使用 JDK 17 执行 `mvnw.cmd -B -ntp clean verify`，352 个用例通过，零跳过。整体行覆盖率 93.17%（3409/3659），身份与科研 `application` 包中 11 个 `*Service` 类合计 93.82%（986/1051），覆盖率门禁通过。
