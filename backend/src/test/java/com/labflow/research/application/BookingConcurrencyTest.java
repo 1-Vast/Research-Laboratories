@@ -18,6 +18,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Instant;
+import java.time.Year;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CyclicBarrier;
@@ -42,6 +43,7 @@ import static org.mockito.Mockito.doAnswer;
 @SpringBootTest
 @ActiveProfiles("test")
 class BookingConcurrencyTest {
+    private static final int NEXT_YEAR = Year.now().getValue() + 1;
 
     @Autowired
     private BookingService bookingService;
@@ -75,9 +77,9 @@ class BookingConcurrencyTest {
         long resourceId = createResource(labA, piId);
 
         ResourceBooking first = bookingService.create(new CreateBookingCommand(resourceId,
-                Instant.parse("2027-07-01T09:00:00Z"), Instant.parse("2027-07-01T12:00:00Z"), "并发一号"), applicantId);
+                Instant.parse(NEXT_YEAR + "-07-01T09:00:00Z"), Instant.parse(NEXT_YEAR + "-07-01T12:00:00Z"), "并发一号"), applicantId);
         ResourceBooking second = bookingService.create(new CreateBookingCommand(resourceId,
-                Instant.parse("2027-07-01T11:00:00Z"), Instant.parse("2027-07-01T13:00:00Z"), "并发二号"), applicantId);
+                Instant.parse(NEXT_YEAR + "-07-01T11:00:00Z"), Instant.parse(NEXT_YEAR + "-07-01T13:00:00Z"), "并发二号"), applicantId);
 
         CountDownLatch start = new CountDownLatch(1);
         ExecutorService pool = Executors.newFixedThreadPool(2);
@@ -117,7 +119,7 @@ class BookingConcurrencyTest {
         long labId = labId("LAB-A");
         long resourceId = createResource(labId, piId);
         ResourceBooking booking = bookingService.create(new CreateBookingCommand(resourceId,
-                Instant.parse("2027-07-02T09:00:00Z"), Instant.parse("2027-07-02T12:00:00Z"), "same booking"), applicantId);
+                Instant.parse(NEXT_YEAR + "-07-02T09:00:00Z"), Instant.parse(NEXT_YEAR + "-07-02T12:00:00Z"), "same booking"), applicantId);
 
         // Both transactions reach the lab lock before either can take it.
         CyclicBarrier beforeLabLock = new CyclicBarrier(2);
@@ -154,7 +156,7 @@ class BookingConcurrencyTest {
         labManagement.addMember(labId, applicantId, piId);
         long resourceId = createResource(labId, piId);
         ResourceBooking booking = bookingService.create(new CreateBookingCommand(resourceId,
-                Instant.parse("2027-07-03T09:00:00Z"), Instant.parse("2027-07-03T12:00:00Z"), "exit race"), applicantId);
+                Instant.parse(NEXT_YEAR + "-07-03T09:00:00Z"), Instant.parse(NEXT_YEAR + "-07-03T12:00:00Z"), "exit race"), applicantId);
 
         CountDownLatch reviewReachedLabLock = new CountDownLatch(1);
         ExecutorService pool = Executors.newSingleThreadExecutor();

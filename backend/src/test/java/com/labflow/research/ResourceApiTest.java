@@ -9,6 +9,7 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MvcResult;
 
+import java.time.Year;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -27,6 +28,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * <p>重点验证三件事：只有 PI 能登记资源、资源目录按实验室作用域收敛、停用后不能再被预约。</p>
  */
 class ResourceApiTest extends ApiTestSupport {
+    private static final int NEXT_YEAR = Year.now().getValue() + 1;
 
     private static final String PI = "pi";
     private static final String RESEARCHER_A = "researcher_a";
@@ -190,8 +192,8 @@ class ResourceApiTest extends ApiTestSupport {
         String researcher = login(RESEARCHER_A, DEMO_PASSWORD);
         Map<String, Object> booking = new HashMap<>();
         booking.put("resourceId", id);
-        booking.put("startAt", "2027-06-01T09:00:00Z");
-        booking.put("endAt", "2027-06-01T11:00:00Z");
+        booking.put("startAt", NEXT_YEAR + "-06-01T09:00:00Z");
+        booking.put("endAt", NEXT_YEAR + "-06-01T11:00:00Z");
         booking.put("purpose", "停用资源预约");
         mockMvc.perform(post("/api/v1/bookings")
                         .header("Authorization", "Bearer " + researcher)

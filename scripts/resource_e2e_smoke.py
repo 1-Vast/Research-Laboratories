@@ -1,4 +1,5 @@
 """资源预约真实 HTTP 冒烟；仅对一次性测试数据库运行（会创建资源和预约）。"""
+from datetime import date, timedelta
 import json
 import os
 import urllib.error
@@ -63,8 +64,9 @@ def book(start, end):
     return result["data"]["id"]
 
 
-first = book("2027-04-01T09:00:00Z", "2027-04-01T11:00:00Z")
-second = book("2027-04-01T10:00:00Z", "2027-04-01T12:00:00Z")
+day = date.today() + timedelta(days=7)
+first = book(f"{day}T09:00:00Z", f"{day}T11:00:00Z")
+second = book(f"{day}T10:00:00Z", f"{day}T12:00:00Z")
 check("non-owner cannot cancel", call("POST", f"/bookings/{first}/cancel", outsider, {"version": 0})[0], 403)
 check("member cannot approve", call("POST", f"/bookings/{first}/review", member, {"decision": "APPROVE", "version": 0})[0], 403)
 status, result = call("POST", f"/bookings/{first}/review", pi, {"decision": "APPROVE", "version": 0})

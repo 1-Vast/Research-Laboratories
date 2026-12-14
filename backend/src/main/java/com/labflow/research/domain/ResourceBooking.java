@@ -49,6 +49,9 @@ public class ResourceBooking {
                                          String purpose, Instant now) {
         Objects.requireNonNull(resource, "resource");
         resource.assertBookable();
+        if (!window.startAt().isAfter(now)) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "预约开始时间必须晚于当前时间");
+        }
         ResourceBooking booking = new ResourceBooking();
         booking.resourceId = resource.id();
         booking.labId = resource.labId();

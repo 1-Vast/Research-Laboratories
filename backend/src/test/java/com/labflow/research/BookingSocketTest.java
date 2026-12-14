@@ -19,6 +19,7 @@ import java.net.http.WebSocket;
 import java.net.http.WebSocketHandshakeException;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.Year;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.CompletionStage;
@@ -33,6 +34,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = "spring.datasource.url=jdbc:h2:mem:booking_ws;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1")
 class BookingSocketTest extends ApiTestSupport {
+    private static final int NEXT_YEAR = Year.now().getValue() + 1;
     @LocalServerPort int port;
     @Autowired BookingService bookings;
     @Autowired JdbcTemplate jdbc;
@@ -92,7 +94,7 @@ class BookingSocketTest extends ApiTestSupport {
 
     private Long apply(int hour) {
         Long resource = jdbc.queryForObject("select min(id) from lab_resources", Long.class);
-        Instant start = Instant.parse("2027-02-01T00:00:00Z").plus(Duration.ofHours(hour));
+        Instant start = Instant.parse(NEXT_YEAR + "-02-01T00:00:00Z").plus(Duration.ofHours(hour));
         return bookings.create(new CreateBookingCommand(resource, start, start.plusSeconds(3600), "测试用途"),
                 user("researcher_a")).id();
     }

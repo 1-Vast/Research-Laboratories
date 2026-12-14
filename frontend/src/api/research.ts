@@ -309,7 +309,7 @@ export async function setResourceEnabled(id: number, enabled: boolean, version: 
   return data.data
 }
 
-export async function listBookings(params: { labId?: number; status?: BookingStatus; page: number; size: number }): Promise<PageResult<BookingInfo>> {
+export async function listBookings(params: { sort?: string; labId?: number; status?: BookingStatus; page: number; size: number }): Promise<PageResult<BookingInfo>> {
   const { data } = await http.get<ApiResponse<PageResult<BookingInfo>>>('/bookings', { params })
   return data.data
 }

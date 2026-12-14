@@ -23,6 +23,9 @@ const bookingTotal = ref(0)
 const size = 10
 const error = ref('')
 const busy = ref(false)
+const saving = ref(false)
+const created = ref<BookingInfo | null>(null)
+const success = ref<HTMLElement | null>(null)
 const editing = ref(false)
 const resourceEditor = ref<HTMLElement | null>(null)
 const bookingEditor = ref<HTMLElement | null>(null)
@@ -31,8 +34,11 @@ const bookingResource = ref<ResourceInfo | null>(null)
 const form = reactive({ labId: '' as number | '', name: '', category: 'WORKSTATION' as ResourceCategory, description: '' })
 const bookingForm = reactive({ startAt: '', endAt: '', purpose: '' })
 
+let resourceRequest = 0
 async function loadResources() {
+  const request = ++resourceRequest
   const result = await listResources({ labId: labId.value || undefined, page: resourcePage.value, size })
+  if (request !== resourceRequest) return
   resources.value = result.items
   resourceTotal.value = result.total
 }
@@ -40,8 +46,11 @@ let latestRequest = 0
 async function loadBookings() {
   if (!hasPermission('booking:read')) return
   const request = ++latestRequest
-  const result = await listBookings({ labId: labId.value || undefined, page: bookingPage.value, size })
-  if (request !== latestRequest) return
+  const result = await listBookings({ labId: labId.value || undefined, page: bookingPage.value, size, sort: 'id,desc' })
+    .catch(err => {
+      if (request === latestRequest) throw err
+    })
+  if (!result || request !== latestRequest) return
   bookings.value = result.items
   for (const booking of result.items) {
     if (booking.status !== 'PENDING') dismissPendingBooking(booking.id)
@@ -58,22 +67,37 @@ watch(bookingRevision, () => {
   loadBookings().catch(err => { error.value = apiErrorMessage(err) })
 })
 
-async function run(action: () => Promise<unknown>) {
+let currentRun = 0
+async function run(action?: () => Promise<unknown>) {
+  const runId = ++currentRun
+  saving.value = !!action
   busy.value = true
   error.value = ''
   try {
-    await action()
+    if (action) await action()
     await Promise.all([loadResources(), loadBookings()])
   } catch (err) {
-    error.value = apiErrorMessage(err)
+    if (runId === currentRun) error.value = apiErrorMessage(err)
   } finally {
-    busy.value = false
+    if (runId === currentRun) {
+      busy.value = false
+      saving.value = false
+    }
   }
 }
 function filter() {
+  editing.value = false
+  editingResource.value = null
+  bookingResource.value = null
+  created.value = null
+  resources.value = []
+  bookings.value = []
+  resourceTotal.value = 0
+  bookingTotal.value = 0
+  bookingResourceNames.value = {}
   resourcePage.value = 1
   bookingPage.value = 1
-  run(async () => {})
+  run()
 }
 function edit(resource?: ResourceInfo) {
   editingResource.value = resource || null
@@ -96,6 +120,7 @@ function saveResource() {
   })
 }
 function startBooking(resource: ResourceInfo) {
+  created.value = null
   bookingResource.value = resource
   bookingForm.startAt = ''
   bookingForm.endAt = ''
@@ -106,14 +131,25 @@ function saveBooking() {
   const resource = bookingResource.value
   const start = new Date(bookingForm.startAt)
   const end = new Date(bookingForm.endAt)
-  if (!resource || !Number.isFinite(start.getTime()) || !Number.isFinite(end.getTime()) || end <= start) {
+  if (!resource || (labId.value !== '' && labId.value !== resource.labId)) {
+    error.value = '请重新选择当前实验室的资源'
+    return
+  }
+  if (!Number.isFinite(start.getTime()) || !Number.isFinite(end.getTime()) || end <= start) {
     error.value = '请选择有效的开始和结束时间，结束时间须晚于开始时间'
     return
   }
+  if (start.getTime() <= Date.now()) {
+    error.value = '预约开始时间必须晚于当前时间'
+    return
+  }
   run(async () => {
-    await createBooking({ resourceId: resource.id, startAt: start.toISOString(), endAt: end.toISOString(), purpose: bookingForm.purpose })
+    created.value = await createBooking({ resourceId: resource.id, startAt: start.toISOString(), endAt: end.toISOString(), purpose: bookingForm.purpose })
     bookingResource.value = null
     bookingPage.value = 1
+    await nextTick()
+    success.value?.focus()
+    success.value?.scrollIntoView({ block: 'center' })
   })
 }
 function review(booking: BookingInfo, decision: 'APPROVE' | 'REJECT') {
@@ -142,14 +178,9 @@ function labName(id: number) { return labs.value.find(lab => lab.id === id)?.nam
 function resourceName(id: number) { return bookingResourceNames.value[id] || resources.value.find(resource => resource.id === id)?.name || `资源 #${id}` }
 function date(value: string) { return new Date(value).toLocaleString() }
 
-onMounted(async () => {
-  busy.value = true
-  try {
-    labs.value = await listMyLabs()
-    await Promise.all([loadResources(), loadBookings()])
-  } catch (err) { error.value = apiErrorMessage(err) }
-  finally { busy.value = false }
-})
+onMounted(() => run(async () => {
+  labs.value = await listMyLabs()
+}))
 </script>
 
 <template>
@@ -172,7 +203,7 @@ onMounted(async () => {
     </section>
 
     <section v-if="bookingResource" ref="bookingEditor" class="card editor-panel" tabindex="-1" aria-labelledby="booking-editor-title">
-      <h2 id="booking-editor-title">预约 {{ bookingResource.name }}</h2>
+      <h2 id="booking-editor-title">预约 {{ bookingResource.name }} · {{ labName(bookingResource.labId) }}</h2>
       <p class="notice">预约需经实验室负责人审批；结束时间与下一次预约的开始时间可以相同。</p>
       <form @submit.prevent="saveBooking">
         <div class="field"><label for="booking-start">开始时间</label><input id="booking-start" v-model="bookingForm.startAt" type="datetime-local" required /></div>
@@ -185,7 +216,7 @@ onMounted(async () => {
     <section class="card record-panel">
       <div class="field">
         <label for="resource-lab-filter">实验室</label>
-        <select id="resource-lab-filter" v-model="labId" @change="filter">
+        <select id="resource-lab-filter" v-model="labId" :disabled="saving" @change="filter">
           <option value="">全部实验室</option>
           <option v-for="lab in labs" :key="lab.id" :value="lab.id">{{ lab.name }}</option>
         </select>
@@ -211,21 +242,25 @@ onMounted(async () => {
       </table>
       </div>
       <div class="actions">
-        <button type="button" :disabled="busy || resourcePage <= 1" @click="resourcePage--; run(async () => {})">上一页</button>
+        <button type="button" :disabled="busy || resourcePage <= 1" @click="resourcePage--; run()">上一页</button>
         <span>第 {{ resourcePage }} 页，共 {{ resourceTotal }} 条</span>
-        <button type="button" :disabled="busy || resourcePage * size >= resourceTotal" @click="resourcePage++; run(async () => {})">下一页</button>
+        <button type="button" :disabled="busy || resourcePage * size >= resourceTotal" @click="resourcePage++; run()">下一页</button>
       </div>
     </section>
 
     <section v-if="hasPermission('booking:read')" class="card" style="margin-top: 18px">
+      <p v-if="created" ref="success" role="status" class="notice" tabindex="-1">
+        预约 #{{ created.id }} 已提交 · {{ resourceName(created.resourceId) }} · {{ date(created.startAt) }} — {{ date(created.endAt) }}
+        <button type="button" @click="created = null">知道了</button>
+      </p>
       <h2>预约记录</h2>
-      <p class="muted">显示本人预约；实验室负责人还可查看和审批所属实验室的预约。</p>
+      <p class="muted">按提交顺序从新到旧显示本人预约；实验室负责人还可查看和审批所属实验室的预约。</p>
       <div class="table-scroll" role="region" aria-label="预约记录" tabindex="0">
       <table class="record-table" role="table">
         <thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">资源</th><th scope="col" role="columnheader">申请人</th><th scope="col" role="columnheader">时间</th><th scope="col" role="columnheader">用途</th><th scope="col" role="columnheader">状态及审批意见</th><th scope="col" role="columnheader">操作</th></tr></thead>
         <tbody role="rowgroup">
-          <tr role="row" v-for="booking in bookings" :key="booking.id">
-            <td role="cell" class="record-title">{{ resourceName(booking.resourceId) }}</td><td role="cell" data-label="申请人">{{ booking.applicantId === authState.user?.id ? '我' : `用户 #${booking.applicantId}` }}</td>
+          <tr role="row" v-for="booking in bookings" :key="booking.id" :class="{ submitted: booking.id === created?.id }">
+            <td role="cell" class="record-title"><span v-if="booking.id === created?.id" class="tag ok">刚提交</span> {{ resourceName(booking.resourceId) }}</td><td role="cell" data-label="申请人">{{ booking.applicantId === authState.user?.id ? '我' : `用户 #${booking.applicantId}` }}</td>
             <td role="cell" data-label="时间">{{ date(booking.startAt) }} — {{ date(booking.endAt) }}</td><td role="cell" data-label="用途">{{ booking.purpose || '—' }}</td>
             <td role="cell" data-label="状态及审批意见">
               <div>
@@ -248,10 +283,14 @@ onMounted(async () => {
       </table>
       </div>
       <div class="actions">
-        <button type="button" :disabled="busy || bookingPage <= 1" @click="bookingPage--; run(async () => {})">上一页</button>
+        <button type="button" :disabled="busy || bookingPage <= 1" @click="created = null; bookingPage--; run()">上一页</button>
         <span>第 {{ bookingPage }} 页，共 {{ bookingTotal }} 条</span>
-        <button type="button" :disabled="busy || bookingPage * size >= bookingTotal" @click="bookingPage++; run(async () => {})">下一页</button>
+        <button type="button" :disabled="busy || bookingPage * size >= bookingTotal" @click="created = null; bookingPage++; run()">下一页</button>
       </div>
     </section>
   </AppLayout>
 </template>
+
+<style scoped>
+.submitted > td { background: var(--brand-soft); }
+</style>

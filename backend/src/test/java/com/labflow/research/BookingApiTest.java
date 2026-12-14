@@ -9,6 +9,7 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MvcResult;
 
+import java.time.Year;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -26,6 +27,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * 取消后时段立刻释放、跨实验室 PI 不能审批别家的预约。</p>
  */
 class BookingApiTest extends ApiTestSupport {
+    private static final int NEXT_YEAR = Year.now().getValue() + 1;
 
     private static final String PI = "pi";
     private static final String RESEARCHER_A = "researcher_a";
@@ -105,9 +107,9 @@ class BookingApiTest extends ApiTestSupport {
                 values (?, ?, 'PI', current_timestamp), (?, ?, 'MEMBER', current_timestamp)
                 """, labId, piId, labId, applicantId);
         long resourceId = newResource(labId, uniqueName("退出预约"));
-        long pending = book(researcher, resourceId, "2027-04-08T09:00:00Z", "2027-04-08T10:00:00Z");
-        long approved = book(researcher, resourceId, "2027-04-08T10:00:00Z", "2027-04-08T11:00:00Z");
-        long rejected = book(researcher, resourceId, "2027-04-08T11:00:00Z", "2027-04-08T12:00:00Z");
+        long pending = book(researcher, resourceId, NEXT_YEAR + "-04-08T09:00:00Z", NEXT_YEAR + "-04-08T10:00:00Z");
+        long approved = book(researcher, resourceId, NEXT_YEAR + "-04-08T10:00:00Z", NEXT_YEAR + "-04-08T11:00:00Z");
+        long rejected = book(researcher, resourceId, NEXT_YEAR + "-04-08T11:00:00Z", NEXT_YEAR + "-04-08T12:00:00Z");
         approve(pi, approved, "APPROVE", null, 0);
 
         mockMvc.perform(delete("/api/v1/labs/" + labId + "/members/" + applicantId)
@@ -136,7 +138,7 @@ class BookingApiTest extends ApiTestSupport {
         mockMvc.perform(post("/api/v1/bookings")
                         .header("Authorization", "Bearer " + token)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(json(bookingBody(resource, "2027-04-01T09:00:00Z", "2027-04-01T11:00:00Z"))))
+                        .content(json(bookingBody(resource, NEXT_YEAR + "-04-01T09:00:00Z", NEXT_YEAR + "-04-01T11:00:00Z"))))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.data.status").value("PENDING"))
                 .andExpect(jsonPath("$.data.applicantId").value(userId(RESEARCHER_A)))
@@ -149,7 +151,7 @@ class BookingApiTest extends ApiTestSupport {
     void piApprovesBooking() throws Exception {
         long resource = newResource(labId("LAB-A"), uniqueName("审批资源"));
         String researcher = login(RESEARCHER_A, DEMO_PASSWORD);
-        long booking = book(researcher, resource, "2027-04-02T09:00:00Z", "2027-04-02T11:00:00Z");
+        long booking = book(researcher, resource, NEXT_YEAR + "-04-02T09:00:00Z", NEXT_YEAR + "-04-02T11:00:00Z");
 
         String pi = login(PI, DEMO_PASSWORD);
         Map<String, Object> body = new HashMap<>();
@@ -170,7 +172,7 @@ class BookingApiTest extends ApiTestSupport {
     void bookingReviewRequiresVersion() throws Exception {
         long resource = newResource(labId("LAB-A"), uniqueName("审批版本必填"));
         String researcher = login(RESEARCHER_A, DEMO_PASSWORD);
-        long booking = book(researcher, resource, "2027-04-02T12:00:00Z", "2027-04-02T13:00:00Z");
+        long booking = book(researcher, resource, NEXT_YEAR + "-04-02T12:00:00Z", NEXT_YEAR + "-04-02T13:00:00Z");
         String pi = login(PI, DEMO_PASSWORD);
 
         mockMvc.perform(post("/api/v1/bookings/" + booking + "/review")
@@ -193,8 +195,8 @@ class BookingApiTest extends ApiTestSupport {
         String researcher = login(RESEARCHER_A, DEMO_PASSWORD);
         String pi = login(PI, DEMO_PASSWORD);
 
-        long first = book(researcher, resource, "2027-04-03T09:00:00Z", "2027-04-03T12:00:00Z");
-        long second = book(researcher, resource, "2027-04-03T11:00:00Z", "2027-04-03T13:00:00Z");
+        long first = book(researcher, resource, NEXT_YEAR + "-04-03T09:00:00Z", NEXT_YEAR + "-04-03T12:00:00Z");
+        long second = book(researcher, resource, NEXT_YEAR + "-04-03T11:00:00Z", NEXT_YEAR + "-04-03T13:00:00Z");
         approve(pi, first, "APPROVE", null, 0);
 
         Map<String, Object> body = Map.of("decision", "APPROVE", "version", 0);
@@ -213,8 +215,8 @@ class BookingApiTest extends ApiTestSupport {
         String researcher = login(RESEARCHER_A, DEMO_PASSWORD);
         String pi = login(PI, DEMO_PASSWORD);
 
-        long morning = book(researcher, resource, "2027-04-04T09:00:00Z", "2027-04-04T12:00:00Z");
-        long afternoon = book(researcher, resource, "2027-04-04T12:00:00Z", "2027-04-04T15:00:00Z");
+        long morning = book(researcher, resource, NEXT_YEAR + "-04-04T09:00:00Z", NEXT_YEAR + "-04-04T12:00:00Z");
+        long afternoon = book(researcher, resource, NEXT_YEAR + "-04-04T12:00:00Z", NEXT_YEAR + "-04-04T15:00:00Z");
         approve(pi, morning, "APPROVE", null, 0);
         approve(pi, afternoon, "APPROVE", null, 0);
     }
@@ -226,8 +228,8 @@ class BookingApiTest extends ApiTestSupport {
         String researcher = login(RESEARCHER_A, DEMO_PASSWORD);
         String pi = login(PI, DEMO_PASSWORD);
 
-        long first = book(researcher, resource, "2027-04-05T09:00:00Z", "2027-04-05T12:00:00Z");
-        long second = book(researcher, resource, "2027-04-05T10:00:00Z", "2027-04-05T11:00:00Z");
+        long first = book(researcher, resource, NEXT_YEAR + "-04-05T09:00:00Z", NEXT_YEAR + "-04-05T12:00:00Z");
+        long second = book(researcher, resource, NEXT_YEAR + "-04-05T10:00:00Z", NEXT_YEAR + "-04-05T11:00:00Z");
         approve(pi, first, "APPROVE", null, 0);
 
         mockMvc.perform(post("/api/v1/bookings/" + first + "/cancel")
@@ -245,7 +247,7 @@ class BookingApiTest extends ApiTestSupport {
     void researcherCannotApprove() throws Exception {
         long resource = newResource(labId("LAB-A"), uniqueName("权限资源"));
         String researcher = login(RESEARCHER_A, DEMO_PASSWORD);
-        long booking = book(researcher, resource, "2027-04-06T09:00:00Z", "2027-04-06T10:00:00Z");
+        long booking = book(researcher, resource, NEXT_YEAR + "-04-06T09:00:00Z", NEXT_YEAR + "-04-06T10:00:00Z");
 
         mockMvc.perform(post("/api/v1/bookings/" + booking + "/review")
                         .header("Authorization", "Bearer " + researcher)
@@ -260,7 +262,7 @@ class BookingApiTest extends ApiTestSupport {
         long labB = labId("LAB-B");
         long resource = newResource(labB, uniqueName("B室资源"));
         String researcherB = login(RESEARCHER_B, DEMO_PASSWORD);
-        long booking = book(researcherB, resource, "2027-04-07T09:00:00Z", "2027-04-07T10:00:00Z");
+        long booking = book(researcherB, resource, NEXT_YEAR + "-04-07T09:00:00Z", NEXT_YEAR + "-04-07T10:00:00Z");
 
         String piA = login(PI, DEMO_PASSWORD);
         mockMvc.perform(post("/api/v1/bookings/" + booking + "/review")
@@ -272,6 +274,17 @@ class BookingApiTest extends ApiTestSupport {
     }
 
     @Test
+    void rejectsAlreadyStartedBookings() throws Exception {
+        long resource = newResource(labId("LAB-A"), uniqueName("过去时段"));
+        String researcher = login(RESEARCHER_A, DEMO_PASSWORD);
+        var now = java.time.Instant.now();
+        postJsonWithToken("/api/v1/bookings", bookingBody(resource,
+                now.minusSeconds(3600).toString(), now.plusSeconds(3600).toString()), researcher)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+    }
+
+    @Test
     @DisplayName("结束时间早于开始时间：参数校验失败 400")
     void invalidWindowRejected() throws Exception {
         long resource = newResource(labId("LAB-A"), uniqueName("非法区间"));
@@ -279,7 +292,7 @@ class BookingApiTest extends ApiTestSupport {
         mockMvc.perform(post("/api/v1/bookings")
                         .header("Authorization", "Bearer " + researcher)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(json(bookingBody(resource, "2027-04-08T12:00:00Z", "2027-04-08T09:00:00Z"))))
+                        .content(json(bookingBody(resource, NEXT_YEAR + "-04-08T12:00:00Z", NEXT_YEAR + "-04-08T09:00:00Z"))))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
     }
@@ -289,7 +302,7 @@ class BookingApiTest extends ApiTestSupport {
     void staleVersionOnCancel() throws Exception {
         long resource = newResource(labId("LAB-A"), uniqueName("取消乐观锁"));
         String researcher = login(RESEARCHER_A, DEMO_PASSWORD);
-        long booking = book(researcher, resource, "2027-04-09T09:00:00Z", "2027-04-09T10:00:00Z");
+        long booking = book(researcher, resource, NEXT_YEAR + "-04-09T09:00:00Z", NEXT_YEAR + "-04-09T10:00:00Z");
 
         mockMvc.perform(post("/api/v1/bookings/" + booking + "/cancel")
                         .header("Authorization", "Bearer " + researcher)
@@ -312,7 +325,7 @@ class BookingApiTest extends ApiTestSupport {
     void researcherOnlySeesOwnBookings() throws Exception {
         long resource = newResource(labId("LAB-A"), uniqueName("隔离资源"));
         String researcher = login(RESEARCHER_A, DEMO_PASSWORD);
-        book(researcher, resource, "2027-04-10T09:00:00Z", "2027-04-10T10:00:00Z");
+        book(researcher, resource, NEXT_YEAR + "-04-10T09:00:00Z", NEXT_YEAR + "-04-10T10:00:00Z");
 
         mockMvc.perform(get("/api/v1/bookings").param("resourceId", String.valueOf(resource))
                         .header("Authorization", "Bearer " + researcher))
