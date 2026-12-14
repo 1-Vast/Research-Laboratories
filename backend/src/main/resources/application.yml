@@ -61,6 +61,15 @@ springdoc:
   paths-to-match: /api/**
 
 labflow:
+  redis:
+    enabled: ${LABFLOW_REDIS_ENABLED:false}
+    host: ${LABFLOW_REDIS_HOST:127.0.0.1}
+    port: ${LABFLOW_REDIS_PORT:6379}
+    password: ${LABFLOW_REDIS_PASSWORD:}
+    prefix: ${LABFLOW_REDIS_PREFIX:labflow:v1}
+  login:
+    max-failures: ${LABFLOW_LOGIN_MAX_FAILURES:5}
+    window: ${LABFLOW_LOGIN_WINDOW:10m}
   artifact-storage:
     endpoint: ${LABFLOW_ARTIFACT_STORAGE_ENDPOINT:}
     access-key: ${LABFLOW_ARTIFACT_STORAGE_ACCESS_KEY:}

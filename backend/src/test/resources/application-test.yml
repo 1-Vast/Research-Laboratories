@@ -18,5 +18,10 @@ logging:
     org.hibernate.SQL: WARN
 
 labflow:
+  redis:
+    enabled: false
+  login:
+    max-failures: 5
+    window: 10m
   jwt:
     signing-key: test-only-signing-key-at-least-32-bytes-long-0123456789
