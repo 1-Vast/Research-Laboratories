@@ -70,6 +70,16 @@ class BookingSocketTest extends ApiTestSupport {
             assertThat(notice.path("status").asText()).isEqualTo(status);
         }
 
+        void expectRefresh(Long id) throws Exception {
+            String message = events.poll(5, TimeUnit.SECONDS);
+            assertThat(message).as("peer PI refresh for booking %s", id).isNotNull();
+            var refresh = objectMapper.readTree(message);
+            assertThat(refresh.size()).isEqualTo(3);
+            assertThat(refresh.path("type").asText()).isEqualTo("REFRESH");
+            assertThat(refresh.path("id").asLong()).isEqualTo(id);
+            assertThat(refresh.path("version").asInt()).isEqualTo(1);
+        }
+
         @Override
         public void close() {
             socket.abort();
@@ -127,6 +137,49 @@ class BookingSocketTest extends ApiTestSupport {
             assertThat(other.events.poll(300, TimeUnit.MILLISECONDS)).isNull();
             assertThat(applicant.events).isEmpty();
         }
+    }
+
+    @Test
+    void decisionsRefreshOnlyOtherActivePisInTheSameLab() throws Exception {
+        String peerName = registerPi("LAB-A");
+        String outsideName = registerPi("LAB-B");
+        try (Inbox peer = new Inbox(login(peerName, "Passw0rd1"));
+             Inbox outside = new Inbox(login(outsideName, "Passw0rd1"));
+             Inbox member = new Inbox(login("leader", DEMO_PASSWORD));
+             Inbox applicant = new Inbox(loginAsResearcher())) {
+            Long first = apply(14);
+            peer.expect(first, "PENDING");
+            bookings.review(first, new ReviewBookingCommand(ReviewDecision.APPROVE, null, 0), user("pi"));
+            applicant.expect(first, "APPROVED");
+            peer.expectRefresh(first);
+
+            Long second = apply(15);
+            peer.expect(second, "PENDING");
+            var reject = new ReviewBookingCommand(ReviewDecision.REJECT, "维护", 0);
+            bookings.review(second, reject, user("pi"));
+            applicant.expect(second, "REJECTED");
+            peer.expectRefresh(second);
+
+            Long third = apply(16);
+            peer.expect(third, "PENDING");
+            jdbc.update("update lab_members set member_type = 'MEMBER' where user_id = ?", user(peerName));
+            bookings.review(third, reject, user("pi"));
+            applicant.expect(third, "REJECTED");
+            assertThat(peer.events.poll(300, TimeUnit.MILLISECONDS)).isNull();
+            assertThat(outside.events).isEmpty();
+            assertThat(member.events).isEmpty();
+        }
+    }
+
+    private String registerPi(String lab) throws Exception {
+        String name = uniqueUsername("pi");
+        long id = registerUser(name);
+        jdbc.update("insert into user_roles(user_id, role_id) select ?, id from roles where code = 'PI'", id);
+        jdbc.update("""
+                insert into lab_members(lab_id, user_id, member_type, active, joined_at)
+                select id, ?, 'PI', true, current_timestamp from labs where code = ?
+                """, id, lab);
+        return name;
     }
 
     @Test

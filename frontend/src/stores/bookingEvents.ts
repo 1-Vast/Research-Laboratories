@@ -4,6 +4,7 @@ import { authState, hasPermission } from './auth'
 import type { BookingInfo } from '../types'
 
 type Notice = Pick<BookingInfo, 'id' | 'status' | 'version'>
+type ListRefresh = Pick<BookingInfo, 'id' | 'version'> & { type: 'REFRESH' }
 
 // Each live change and each new connection triggers a fresh, authorized list request.
 export const bookingRevision = ref(0)
@@ -49,10 +50,15 @@ export function useBookingEvents() {
         }
         socket.onmessage = ({ data }) => {
           if (stopped) return
-          const change: Notice = JSON.parse(data)
+          const change: Notice | ListRefresh = JSON.parse(data)
           if ((versions.get(change.id) ?? -1) >= change.version) return
           versions.set(change.id, change.version)
           bookingRevision.value++
+          if ('type' in change) {
+            // A peer handled this request. Dismiss only its stale pending alert.
+            if (notice.value?.id === change.id) notice.value = null
+            return
+          }
           notice.value = change
           window.clearTimeout(dismiss)
           dismiss = window.setTimeout(() => { notice.value = null }, 10000)

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { nextTick, onMounted, reactive, ref, watch } from 'vue'
+import { isAxiosError } from 'axios'
 import { bookingRevision } from '../stores/bookingEvents'
 import AppLayout from '../components/AppLayout.vue'
 import PageHeading from '../components/PageHeading.vue'
@@ -120,7 +121,15 @@ function review(booking: BookingInfo, decision: 'APPROVE' | 'REJECT') {
     reason = input.trim()
     if (!reason) { error.value = '请填写驳回理由'; return }
   }
-  run(() => reviewBooking(booking.id, { decision, reason, version: booking.version }))
+  run(async () => {
+    try {
+      await reviewBooking(booking.id, { decision, reason, version: booking.version })
+    } catch (err) {
+      // A peer may have reviewed while this page was disconnected. Never retry the write.
+      if (isAxiosError(err) && err.response?.status === 409) await loadBookings()
+      throw err
+    }
+  })
 }
 function cancel(booking: BookingInfo) {
   if (window.confirm('确认取消这条预约？')) run(() => cancelBooking(booking.id, booking.version))

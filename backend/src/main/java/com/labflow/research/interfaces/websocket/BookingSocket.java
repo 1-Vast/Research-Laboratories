@@ -85,16 +85,24 @@ public class BookingSocket extends TextWebSocketHandler implements SubProtocolCa
     private void deliver(WebSocketSession session, BookingChanged event) {
         try {
             Authentication auth = (Authentication) session.getPrincipal();
-            // Skip unrelated sockets before the database lookup. Revalidate all recipients below.
+            // The actor already reloads after a successful request. Cancellation is by the applicant,
+            // even when the booking still carries its previous reviewer.
             AuthPrincipal connected = (AuthPrincipal) auth.getPrincipal();
-            if (event != null && event.isDecision() != connected.userId().equals(event.applicantId())) return;
+            if (event != null && connected.userId().equals(
+                    event.isDecision() ? event.reviewerId() : event.applicantId())) return;
             AuthPrincipal user = authenticator.authenticate((String) auth.getCredentials());
             if (!user.hasAuthority("booking:read")) {
                 disconnect(session, CloseStatus.POLICY_VIOLATION);
             } else if (event == null) {
                 session.sendMessage(new PingMessage());
-            } else if (canReceive(user, event)) {
-                var notice = Map.of("id", event.id(), "status", event.status(), "version", event.version());
+            } else {
+                boolean applicant = user.userId().equals(event.applicantId());
+                if (!applicant && (!user.hasAuthority("booking:review") || !labs.isPi(event.labId(), user.userId()))) {
+                    return;
+                }
+                var notice = event.isDecision() && !applicant
+                        ? Map.of("id", event.id(), "type", "REFRESH", "version", event.version())
+                        : Map.of("id", event.id(), "status", event.status(), "version", event.version());
                 session.sendMessage(new TextMessage(json.writeValueAsString(notice)));
             }
         } catch (BusinessException expiredOrRevoked) {
@@ -103,14 +111,6 @@ public class BookingSocket extends TextWebSocketHandler implements SubProtocolCa
             log.warn("Booking notification failed for socket {}", session.getId(), failure);
             disconnect(session, CloseStatus.SERVER_ERROR);
         }
-    }
-
-    private boolean canReceive(AuthPrincipal user, BookingChanged event) {
-        if (event.isDecision()) {
-            return user.userId().equals(event.applicantId());
-        }
-        return !user.userId().equals(event.applicantId()) && user.hasAuthority("booking:review")
-                && labs.isPi(event.labId(), user.userId());
     }
 
     private void disconnect(WebSocketSession session, CloseStatus status) {
