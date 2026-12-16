@@ -12,7 +12,8 @@ const messages = {
 </script>
 
 <template>
-  <RouterView />
+  <!-- 项目任务与我的任务共用路由。切换项目范围时重建页面，隔离权限、编辑器和未完成的请求。 -->
+  <RouterView :key="$route.name === 'tasks' ? String($route.query.projectId ?? '') : undefined" />
   <aside v-if="notice" class="booking-notice" role="status" aria-live="polite">
     <span>{{ messages[notice.status] }} · #{{ notice.id }}</span>
     <RouterLink v-if="$route.name !== 'resources'" to="/resources" @click="notice = null">查看预约</RouterLink>

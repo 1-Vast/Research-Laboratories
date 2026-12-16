@@ -59,18 +59,21 @@ const form = reactive({
 const myId = computed(() => authState.user?.id ?? 0)
 const canCreate = computed(() => projectId !== null && isLeader.value && hasPermission('task:create'))
 
+let latestRequest = 0
 async function load() {
+  const request = ++latestRequest
   loading.value = true
   error.value = ''
   try {
     const params = { status: status.value === '' ? undefined : status.value, page: page.value, size: size.value }
     const result = projectId !== null ? await listProjectTasks(projectId, params) : await listMyTasks(params)
+    if (request !== latestRequest) return
     tasks.value = result.items
     total.value = result.total
   } catch (err) {
-    error.value = apiErrorMessage(err)
+    if (request === latestRequest) error.value = apiErrorMessage(err)
   } finally {
-    loading.value = false
+    if (request === latestRequest) loading.value = false
   }
 }
 
