@@ -381,6 +381,7 @@ sequenceDiagram
 - 实验室：`GET/POST /labs`、`GET /labs/administration`、`GET /labs/managed`、`PATCH /labs/{id}/pi`、`DELETE /labs/{id}/pi/{userId}`、`GET/PUT/DELETE /labs/{id}/members[/{userId}]`。按平台能力与实验室 PI 关系共同校验。
 - 成果：`GET/POST /projects/{id}/artifacts`、`GET/PATCH/DELETE /artifacts/{id}`、`POST /artifacts/{id}/submit`、`POST /artifacts/{id}/review`。
 - 成果附件：先 `POST /attachments` 登记，再 `PUT /attachments/{id}/content` 上传；`GET /attachments/{id}/content` 下载。任务交付附件通过 `/tasks/{id}/attachments` 暂存并在提交时绑定快照。
+- 任务交付时，`attachmentIds` 应包含本次全部有效暂存附件。若其他窗口新增附件或仍在上传，提交返回 409。点击“刷新附件”会保留正文，核对文件后再提交。移除不需要的文件请使用“移除”按钮。校验或存储失败时系统释放上传名额，并排队清理可能残留的对象。进程中断遗留的预登记由定时任务在一小时到期后回收。
 
 统一返回：`{code, message, data, traceId}`；分页：`{items, total, page, size}`；排序：`sort=field[,asc|desc]`（白名单字段，非法值 400）；登录失败过多或频繁请求返回 429；状态机非法迁移与乐观锁冲突均为 409，用 `code` 区分（`INVALID_STATE_TRANSITION` / `VERSION_CONFLICT`）。
 

@@ -125,6 +125,14 @@ function openDelivery(task: TaskInfo) {
   }, false)
 }
 
+function refreshDeliveryFiles() {
+  const task = deliveryTask.value
+  if (!task) return
+  run(async () => {
+    stagedAttachments.value = await listStagedTaskAttachments(task.id)
+  }, false)
+}
+
 function addDeliveryFiles(event: Event) {
   const input = event.target as HTMLInputElement
   const files = Array.from(input.files ?? [])
@@ -307,11 +315,12 @@ onMounted(async () => {
             <button type="button" :disabled="busy" @click="removeDeliveryFile(attachment)">移除</button>
           </li>
         </ul>
-        <p class="muted">正文和附件至少提供一项。未提交的附件暂存 24 小时。</p>
+        <p class="muted">正文和附件至少提供一项。附件暂存 24 小时，刷新附件会保留交付正文。</p>
         <div class="actions">
           <button class="primary" type="submit" :disabled="busy || (!deliveryContent.trim() && !stagedAttachments.length)">
             提交
           </button>
+          <button type="button" :disabled="busy" @click="refreshDeliveryFiles">刷新附件</button>
           <button type="button" :disabled="busy" @click="deliveryTask = null">关闭</button>
         </div>
       </form>
