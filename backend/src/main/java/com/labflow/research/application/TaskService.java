@@ -21,6 +21,7 @@ import com.labflow.shared.api.SortSpec;
 import com.labflow.shared.audit.AuditRecorder;
 import com.labflow.shared.error.BusinessException;
 import com.labflow.shared.error.ErrorCode;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
@@ -56,10 +57,12 @@ public class TaskService {
     private final ProjectScopeService scope;
     private final Clock clock;
     private final AuditRecorder audit;
+    private final ApplicationEventPublisher events;
 
     public TaskService(TaskRepository tasks, ProjectRepository projects, ProjectMemberRepository members,
                        ProjectScopeService scope, Clock clock, AuditRecorder audit,
-                       TaskAttachmentRepository attachments, TaskAttachmentFiles files) {
+                       TaskAttachmentRepository attachments, TaskAttachmentFiles files,
+                       ApplicationEventPublisher events) {
         this.tasks = tasks;
         this.projects = projects;
         this.members = members;
@@ -68,6 +71,7 @@ public class TaskService {
         this.audit = audit;
         this.attachments = attachments;
         this.files = files;
+        this.events = events;
     }
 
     public record SubmissionHistory(TaskSubmission submission, List<TaskAttachment> attachments) {}
@@ -187,6 +191,7 @@ public class TaskService {
                 command.description(), command.priority(), command.dueAt(), Instant.now(clock)));
         audit.record(actorId, "task.create", "task", saved.id(), AuditRecorder.RESULT_SUCCESS,
                 "projectId=" + projectId + ",assigneeId=" + command.assigneeId());
+        events.publishEvent(new TaskChanged(saved));
         return saved;
     }
 
@@ -264,6 +269,7 @@ public class TaskService {
         markLatestSubmissionReviewed(taskId, command, actorId, now);
         audit.record(actorId, "task.review", "task", taskId, AuditRecorder.RESULT_SUCCESS,
                 "decision=" + command.decision());
+        events.publishEvent(new TaskChanged(saved));
         return saved;
     }
 

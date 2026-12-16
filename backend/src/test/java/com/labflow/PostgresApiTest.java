@@ -58,7 +58,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * 由 Flyway 执行与生产完全相同的迁移脚本，再跑通认证、RBAC 与审计主链路。
  * <p>目的：证明生产 profile（PostgreSQL）不是"文档里写着"，而是真实可运行。</p>
  */
-@SpringBootTest
+@SpringBootTest(properties = {
+        "labflow.mail.active=true", "labflow.mail.initial-delay-ms=3600000",
+        "labflow.mail.host=127.0.0.1", "labflow.mail.port=1025",
+        "labflow.mail.from=notifications@labflow.test", "labflow.mail.login-url=http://localhost:5173/login",
+        "labflow.mail.username=", "labflow.mail.password=", "labflow.mail.starttls=false"
+})
 @AutoConfigureMockMvc
 @ActiveProfiles("pgtest")
 @DisplayName("PostgreSQL 集成")
@@ -118,14 +123,15 @@ class PostgresApiTest {
     }
 
     @Test
-    @DisplayName("Flyway 在 PostgreSQL 上建出 23 张表与完整种子数据")
+    @DisplayName("Flyway 在 PostgreSQL 上建出 24 张表与完整种子数据")
     void flywayMigratesSchemaOnPostgres() {
         Integer tables = jdbcTemplate.queryForObject("""
                 select count(*) from information_schema.tables
                 where table_schema = 'public' and table_type = 'BASE TABLE'
                   and table_name <> 'flyway_schema_history'
                 """, Integer.class);
-        assertThat(tables).isEqualTo(23);
+        assertThat(tables).isEqualTo(24);
+        assertThat(count("mail_outbox")).isGreaterThanOrEqualTo(0);
 
         assertThat(count("roles")).isEqualTo(4);
         assertThat(count("permissions")).isEqualTo(49);
@@ -330,6 +336,10 @@ class PostgresApiTest {
         try {
             Long task = taskService.create(project.id(),
                     new CreateTaskCommand(leader, "Task to delete", null, null, null), leader).id();
+            assertThat(jdbcTemplate.queryForObject("""
+                    select count(*) from mail_outbox where kind='TASK_ASSIGNED' and state='PENDING'
+                    and object_id=? and recipient_id=?
+                    """, Integer.class, task, leader)).isEqualTo(1);
             Long report = reportService.create(project.id(),
                     new CreateReportCommand(LocalDate.of(2027, 6, 1), "Original", null, "Next", List.of(task)), leader).id();
             TransactionTemplate transaction = new TransactionTemplate(transactionManager);

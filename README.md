@@ -162,7 +162,7 @@ sequenceDiagram
 
 - ER 图（Mermaid）与完整表字典：[`docs/design/02-数据库设计.md`](docs/design/02-数据库设计.md)
 - 迁移脚本：`V1__schema.sql`（身份与授权 10 张表）、`V2__seed_data.sql`（种子数据）、`V3__research_core.sql`（科研业务 7 张表）、`V4__resource_booking.sql`（资源与预约 2 张表 + 权限补齐）、`V5__task_pi_review_and_project_member_types.sql`（任务审批和成员标记校正）、`V7__research_artifacts.sql`（成果与附件）、`V8__task_submission_attachments.sql`（任务交付附件）、`V9__short_demo_usernames.sql`（演示账号更名），Flyway 按版本号顺序执行
-- 共 **23 张表**，课程要求 ≥8
+- `V10__mail_outbox.sql` 增加邮件队列表，共 **24 张表**，课程要求 ≥8。
 
 **身份与授权（10 张）**
 
@@ -208,6 +208,10 @@ sequenceDiagram
 | `artifact_attachments` | 成果附件的私有对象索引、上传状态与授权归属 |
 | `artifact_object_deletions` | 待删除对象持久队列，存储不可用时重试 |
 | `task_attachments` | 任务暂存附件与交付快照绑定，保留历史版本 |
+
+**邮件投递（1 张，V10）**
+
+`mail_outbox` 保存事件类型、业务编号、版本、收件用户编号、投递状态及重试时间。前四项组成唯一键。表中不保存邮箱地址、任务正文或审批意见。
 
 **为什么冲突不做成数据库唯一约束**：H2 不支持 PostgreSQL 的排他约束（`EXCLUDE USING gist (resource_id WITH =, tstzrange(...) WITH &&)`），两套库只保留可移植子集。因此冲突判定放在「事务内 `SELECT ... FOR UPDATE` 锁资源行 → 查询已批准重叠区间」上，由 `BookingConcurrencyTest` 用两个真实线程并发审批来证明只有一个成功；只靠 SQL 查重而不加锁，并发下会出现同一时段两条 APPROVED。
 
@@ -445,6 +449,8 @@ docker compose logs -f
 docker compose down
 ```
 
+Compose 默认把邮件投递到 [Mailpit 本地收件箱](http://127.0.0.1:8025)，直接启动后端时邮件默认关闭。使用演示账号申请预约后等待几秒，检查 PI 收件箱。审批后再检查申请人的结果邮件。[复验步骤和配置](docs/SMTP邮件通知.md)包括任务通知与停机重试。
+
 `.env` 中至少设置 `DB_PASSWORD`、`JWT_SIGNING_KEY`、`MINIO_ACCESS_KEY` 和 `MINIO_SECRET_KEY`，不要使用模板中的占位值；可选设置 `LABFLOW_PORT`。`docker compose down` 不删除数据库或对象存储卷。MinIO 首次上传时自动创建私有桶；外接桶必须无 bucket policy 且凭据有读取策略及对象读写权限，否则上传与下载将拒绝。官方旧镜像目前无法匿名拉取，演示配置使用与原镜像摘要一致的备份并固定摘要。**这套配置只用于本地 HTTP 演示**：它关闭了 Cookie Secure，并会导入公开的演示账号；不能直接用于公网部署。公网环境需要先替换演示账号、配置 HTTPS、设置安全 Cookie 并限制访问。
 
 #### Redis 配置与行为
@@ -517,7 +523,7 @@ python scripts/e2e_smoke.py                                             # 终端
 | 安全增强 +1 | **已实现，申请** | ① 刷新令牌一次性轮换 + 重放检测吊销；② 登录失败限流 5 次/10 分钟 → 429；③ Cookie 接口来源校验；④ 退出登录服务端吊销会话，旧令牌立即 401；⑤ JWT 不携带权限，每次请求重载，改权限即时生效；⑥ **三层授权**（角色能力 + 实验室作用域 + 项目成员归属），任务/周报接口按 id 反查归属，防水平越权；⑦ 自审拦截（负责人不能批自己的项目、不能验收自己提交的任务、不能审核自己的周报）；⑧ 审计脱敏且按作用域收敛（PI 只看与自己相关的记录） |
 | 自动化测试进阶 +1 | **部分申请** | CI 运行后端测试、前端构建和 Compose 启动冒烟。另有 76 项 HTTP 端到端断言，浏览器全流程测试尚未接入 CI。 |
 | WebSocket 实时通知（最多 +2） | 已实现预约通知 | `BookingSocket` 与 `frontend/src/stores/bookingEvents.ts`。验证申请、审批、取消和多 PI 同步，见[演示步骤](docs/演示脚本.md#预约实时通知)。 |
-| 外部系统（MinIO/SMTP）+0.5～1.5 | 部分实现 | MinIO 私有附件与授权下载；SMTP 邮件尚未实现，按实际复杂度申请 |
+| 外部系统（MinIO/SMTP）+0.5～1.5 | 已实现，待评定 | MinIO 私有附件与授权下载、SMTP 预约和任务提醒、持久化重试、Mailpit 本地收件 |
 | AI 集成 +1 | 未开始 | 第三阶段：后端适配器 + 授权数据 + 来源校验 |
 | Redis +0.5 | 已实现两种用途，待评定 | 资源目录缓存与登录失败限流，见 `RedisIntegrationIT` |
 | 部署 +0.5 | 已提供本地 Compose，验证结果以 CI 为准 | [服务配置](compose.yaml)与 [CI 构建和启动冒烟](https://github.com/1-Vast/Research-Laboratories/actions/workflows/ci.yml) |

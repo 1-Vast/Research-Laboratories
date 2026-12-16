@@ -90,3 +90,12 @@ labflow:
   password:
     min-length: 8
     max-length: 64
+  mail:
+    active: ${LABFLOW_MAIL_ENABLED:false}
+    host: ${SMTP_HOST:127.0.0.1}
+    port: ${SMTP_PORT:1025}
+    username: ${SMTP_USERNAME:}
+    password: ${SMTP_PASSWORD:}
+    starttls: ${SMTP_STARTTLS:false}
+    from: ${SMTP_FROM:notifications@labflow.test}
+    login-url: ${LABFLOW_MAIL_LOGIN_URL:http://localhost:5173/login}

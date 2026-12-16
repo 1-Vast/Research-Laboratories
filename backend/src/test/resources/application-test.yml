@@ -15,6 +15,7 @@ spring:
 logging:
   level:
     com.labflow: WARN
+    com.icegreen.greenmail: WARN
     org.hibernate.SQL: WARN
 
 labflow:
@@ -25,3 +26,5 @@ labflow:
     window: 10m
   jwt:
     signing-key: test-only-signing-key-at-least-32-bytes-long-0123456789
+  mail:
+    active: false

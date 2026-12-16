@@ -27,6 +27,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -44,6 +45,8 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 /** 任务用例测试：钉住受派人边界、项目状态约束与交付快照的审核回写。 */
@@ -72,6 +75,8 @@ class TaskServiceTest {
     private TaskAttachmentRepository attachments;
     @Mock
     private TaskAttachmentFiles files;
+    @Mock
+    private ApplicationEventPublisher events;
 
     private TaskService service;
 
@@ -80,7 +85,7 @@ class TaskServiceTest {
         lenient().when(members.isActiveMember(PROJECT_ID, LEADER_ID)).thenReturn(true);
         ProjectScopeService scope = new ProjectScopeService(members, labScope);
         service = new TaskService(tasks, projects, members, scope, Clock.fixed(NOW, ZoneOffset.UTC), audit,
-                attachments, files);
+                attachments, files, events);
     }
 
     private Project project(ProjectStatus status) {
@@ -201,6 +206,7 @@ class TaskServiceTest {
         assertThat(codeOf(() -> service.create(PROJECT_ID,
                 new CreateTaskCommand(OUTSIDER_ID, "任务", null, null, null), LEADER_ID)))
                 .isEqualTo(ErrorCode.VALIDATION_FAILED);
+        verifyNoInteractions(events);
     }
 
     @Test
@@ -216,6 +222,31 @@ class TaskServiceTest {
         assertThat(created.status()).isEqualTo(TaskStatus.TODO);
         assertThat(created.priority()).isEqualTo(Priority.NORMAL);
         verify(audit).record(eq(LEADER_ID), eq("task.create"), eq("task"), any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("分派通知使用保存后生成的任务编号与版本")
+    void assignmentPublishesSavedTask() {
+        when(projects.findByIdForUpdate(PROJECT_ID)).thenReturn(Optional.of(project(ProjectStatus.ACTIVE)));
+        when(members.isActiveMember(PROJECT_ID, ASSIGNEE_ID)).thenReturn(true);
+        when(tasks.save(any(Task.class))).thenReturn(task(TaskStatus.TODO, 0));
+
+        service.create(PROJECT_ID, new CreateTaskCommand(ASSIGNEE_ID, "任务", "描述", null, null), LEADER_ID);
+
+        verify(events).publishEvent(new TaskChanged(TASK_ID, ASSIGNEE_ID, TaskStatus.TODO, 0));
+        verifyNoMoreInteractions(events);
+    }
+
+    @Test
+    @DisplayName("编辑未开始的任务不重复发送分派通知")
+    void editingDoesNotRepeatAssignment() {
+        givenTask(task(TaskStatus.TODO, 0));
+        givenSavable();
+        when(projects.findById(PROJECT_ID)).thenReturn(Optional.of(project(ProjectStatus.ACTIVE)));
+
+        service.update(TASK_ID, new UpdateTaskCommand("改名", null, null, null, 0), LEADER_ID);
+
+        verifyNoInteractions(events);
     }
 
     @Test
@@ -267,6 +298,7 @@ class TaskServiceTest {
 
         assertThat(started.status()).isEqualTo(TaskStatus.IN_PROGRESS);
         assertThat(started.version()).isEqualTo(1);
+        verifyNoInteractions(events);
     }
 
     @Test
@@ -286,6 +318,7 @@ class TaskServiceTest {
         assertThat(captor.getValue().reviewStatus()).isEqualTo(TaskSubmission.Status.SUBMITTED);
         verify(audit).record(eq(ASSIGNEE_ID), eq("task.submit"), eq("task"), eq(TASK_ID), any(),
                 eq("submissionNo=3"));
+        verifyNoInteractions(events);
     }
 
     @Test
@@ -305,6 +338,21 @@ class TaskServiceTest {
         assertThat(latest.reviewStatus()).isEqualTo(TaskSubmission.Status.APPROVED);
         assertThat(latest.reviewerId()).isEqualTo(LEADER_ID);
         verify(tasks).saveSubmission(latest);
+        verify(events).publishEvent(new TaskChanged(TASK_ID, ASSIGNEE_ID, TaskStatus.DONE, 3));
+        verifyNoMoreInteractions(events);
+    }
+
+    @Test
+    @DisplayName("退回任务只为受派人发布本次验收状态")
+    void rejectionPublishesReturnedStatus() {
+        givenTask(task(TaskStatus.SUBMITTED, 5));
+        givenSavable();
+        when(projects.findById(PROJECT_ID)).thenReturn(Optional.of(project(ProjectStatus.ACTIVE)));
+
+        service.review(TASK_ID, new ReviewTaskCommand(ReviewDecision.REJECT, "请补充附件", 5), LEADER_ID);
+
+        verify(events).publishEvent(new TaskChanged(TASK_ID, ASSIGNEE_ID, TaskStatus.RETURNED, 6));
+        verifyNoMoreInteractions(events);
     }
 
     @Test
@@ -316,6 +364,7 @@ class TaskServiceTest {
         assertThat(codeOf(() -> service.review(TASK_ID,
                 new ReviewTaskCommand(ReviewDecision.APPROVE, null, 2), ASSIGNEE_ID)))
                 .isEqualTo(ErrorCode.PROJECT_LEADER_REQUIRED);
+        verifyNoInteractions(events);
     }
 
     @Test
@@ -329,6 +378,7 @@ class TaskServiceTest {
 
         assertThat(canceled.status()).isEqualTo(TaskStatus.CANCELED);
         assertThat(canceled.cancelReason()).isEqualTo("需求变更");
+        verifyNoInteractions(events);
     }
 
     @Test
