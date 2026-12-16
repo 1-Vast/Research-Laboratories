@@ -66,7 +66,7 @@ class TaskPageTests(unittest.TestCase):
                 route.fulfill(status=500, json={"message": "查询失败"})
             else:
                 route.fulfill(json={"data": dict(items=[OTHER], total=101)})
-        response.value.finished()
+        response.value.body()
         # 等待浏览器处理 XHR 并完成本轮 Vue 更新，再检查旧响应是否污染视图。
         self.page.evaluate("() => new Promise(resolve => requestAnimationFrame(resolve))")
 
