@@ -25,7 +25,7 @@ const projectId = Number(route.params.id)
 
 const detail = ref<ProjectDetailInfo | null>(null)
 const reviews = ref<ProjectReviewInfo[]>([])
-const perms = ref<ProjectPermissionInfo>({ leader: false, labPi: false })
+const perms = ref<ProjectPermissionInfo>({ leader: false, labPi: false, archived: false })
 const error = ref('')
 const busy = ref(false)
 const loading = ref(true)

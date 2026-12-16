@@ -205,18 +205,18 @@ public class ProjectController {
         return ApiResponse.ok(reviews, TraceContext.currentTraceId());
     }
 
-    /** 供前端判断「当前用户能否审批该项目」，避免前端自己推断 PI 关系。 */
+    /** 返回当前用户在项目中的身份及归档标记，供页面判断可用操作。 */
     @GetMapping("/{id}/permissions")
     @PreAuthorize("hasAuthority('project:read')")
     public ApiResponse<ProjectPermissionVo> permissions(@PathVariable Long id) {
         Long actorId = CurrentUser.requireUserId();
         Project project = projectService.get(id, actorId);
         return ApiResponse.ok(new ProjectPermissionVo(project.isLeader(actorId),
-                scopeService.piLabIds(actorId).contains(project.labId())),
+                scopeService.piLabIds(actorId).contains(project.labId()), project.status() == ProjectStatus.ARCHIVED),
                 TraceContext.currentTraceId());
     }
 
     /** 当前用户在该项目上的能力标记。 */
-    public record ProjectPermissionVo(boolean leader, boolean labPi) {
+    public record ProjectPermissionVo(boolean leader, boolean labPi, boolean archived) {
     }
 }
