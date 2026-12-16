@@ -3,12 +3,12 @@ import { computed, nextTick, onMounted, reactive, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import AppLayout from '../components/AppLayout.vue'
 import PageHeading from '../components/PageHeading.vue'
+import ReportTaskPicker from '../components/ReportTaskPicker.vue'
 import { apiErrorMessage } from '../api/http'
 import {
   createReport,
   deleteReport,
   getProjectPermissions,
-  listProjectTasks,
   listReports,
   reviewReport,
   submitReport,
@@ -16,13 +16,12 @@ import {
 } from '../api/research'
 import { authState, hasPermission } from '../stores/auth'
 import { formatDate, reportStatusLabel, statusTagClass } from '../utils/labels'
-import type { ReportInfo, TaskInfo } from '../types'
+import type { ReportInfo } from '../types'
 
 const route = useRoute()
 const projectId = route.query.projectId ? Number(route.query.projectId) : null
 
 const reports = ref<ReportInfo[]>([])
-const tasks = ref<TaskInfo[]>([])
 const isLeader = ref(false)
 const isPi = ref(false)
 const total = ref(0)
@@ -90,13 +89,9 @@ async function loadContext() {
     return
   }
   try {
-    const [perms, taskPage] = await Promise.all([
-      getProjectPermissions(projectId),
-      listProjectTasks(projectId, { page: 1, size: 100 }),
-    ])
+    const perms = await getProjectPermissions(projectId)
     isLeader.value = perms.leader
     isPi.value = perms.labPi
-    tasks.value = taskPage.items
   } catch (err) {
     error.value = apiErrorMessage(err)
   }
@@ -211,28 +206,30 @@ onMounted(async () => {
       <p class="notice">周起始日会自动归一到所在周的周一；提交后正文只读，需要修改请让负责人退回。</p>
       <form @submit.prevent="save">
         <div class="grid-2">
-          <div class="field">
-            <label for="r-week">周内任意一天</label>
-            <input id="r-week" v-model="form.weekStart" type="date" :disabled="editingId !== null" required />
+          <div>
+            <div class="field">
+              <label for="r-week">周内任意一天</label>
+              <input id="r-week" v-model="form.weekStart" type="date" :disabled="editingId !== null" required />
+            </div>
+            <div class="field">
+              <label for="r-work">本周工作</label>
+              <input id="r-work" v-model="form.work" maxlength="4000" />
+            </div>
+            <div class="field">
+              <label for="r-block">阻塞项</label>
+              <input id="r-block" v-model="form.blockers" maxlength="2000" />
+            </div>
+            <div class="field">
+              <label for="r-next">下周计划</label>
+              <input id="r-next" v-model="form.nextPlan" maxlength="2000" />
+            </div>
           </div>
-          <div class="field">
-            <label for="r-tasks">关联任务（可选）</label>
-            <select id="r-tasks" v-model="form.taskIds" multiple size="4">
-              <option v-for="task in tasks" :key="task.id" :value="task.id">{{ task.title }}</option>
-            </select>
-          </div>
-        </div>
-        <div class="field">
-          <label for="r-work">本周工作</label>
-          <input id="r-work" v-model="form.work" maxlength="4000" />
-        </div>
-        <div class="field">
-          <label for="r-block">阻塞项</label>
-          <input id="r-block" v-model="form.blockers" maxlength="2000" />
-        </div>
-        <div class="field">
-          <label for="r-next">下周计划</label>
-          <input id="r-next" v-model="form.nextPlan" maxlength="2000" />
+          <ReportTaskPicker
+            v-if="projectId !== null"
+            :key="editingId ?? 'new'"
+            v-model="form.taskIds"
+            :project-id="projectId"
+          />
         </div>
         <div class="actions">
           <button class="primary" type="submit" :disabled="busy">保存草稿</button>
@@ -301,7 +298,7 @@ onMounted(async () => {
                 >
                   删除
                 </button>
-                <template v-if="canReview && report.status === 'SUBMITTED'">
+                <template v-if="canReview && report.authorId !== myId && report.status === 'SUBMITTED'">
                   <button type="button" class="primary" :disabled="busy" @click="approve(report)">通过</button>
                   <button type="button" :disabled="busy" @click="sendBack(report)">退回</button>
                 </template>
