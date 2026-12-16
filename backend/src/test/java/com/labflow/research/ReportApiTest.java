@@ -207,6 +207,10 @@ class ReportApiTest extends ApiTestSupport {
         String member = login(RESEARCHER_A, DEMO_PASSWORD);
         long id = createReport(member, projectId, WEEK);
         long submitted = createReport(member, projectId, "2026-11-30");
+        String permissions = "/api/v1/projects/" + projectId + "/permissions";
+        mockMvc.perform(get(permissions).header("Authorization", "Bearer " + member))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.archived").value(false));
         submitReport(member, submitted);
         mockMvc.perform(post("/api/v1/projects/" + projectId + "/close-request")
                         .header("Authorization", "Bearer " + leader)
@@ -232,6 +236,9 @@ class ReportApiTest extends ApiTestSupport {
         postJsonWithToken(closeApprove, approval, pi)
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.status").value("ARCHIVED"));
+        mockMvc.perform(get(permissions).header("Authorization", "Bearer " + member))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.archived").value(true));
 
         postJsonWithToken("/api/v1/projects/" + projectId + "/reports", reportBody("2026-12-07"), member)
                 .andExpect(status().isConflict());
@@ -368,6 +375,11 @@ class ReportApiTest extends ApiTestSupport {
                         .content(json(Map.of("decision", "REJECT", "note", "缺少量化指标", "version", 1))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.status").value("RETURNED"));
+
+        mockMvc.perform(get("/api/v1/projects/" + projectId + "/reports")
+                        .header("Authorization", "Bearer " + member))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items[0].reviewNote").value("缺少量化指标"));
 
         mockMvc.perform(get("/api/v1/reports/" + reportId)
                         .header("Authorization", "Bearer " + leader))

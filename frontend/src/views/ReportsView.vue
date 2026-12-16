@@ -25,6 +25,9 @@ const reports = ref<ReportInfo[]>([])
 const tasks = ref<TaskInfo[]>([])
 const isLeader = ref(false)
 const isPi = ref(false)
+const archived = ref<boolean>()
+const contextError = ref('')
+const writable = computed(() => archived.value === false)
 const total = ref(0)
 const selectedWeek = ref('')
 const appliedWeek = ref('')
@@ -37,6 +40,7 @@ const busy = ref(false)
 const editing = ref(false)
 const editor = ref<HTMLElement | null>(null)
 const editingId = ref<number | null>(null)
+const editingNote = ref<string>()
 const form = reactive({
   weekStart: '',
   work: '',
@@ -50,7 +54,7 @@ const myId = computed(() => authState.user?.id ?? 0)
 const canReview = computed(
   () => (isLeader.value || isPi.value) && hasPermission('report:review'),
 )
-const canCreate = computed(() => projectId !== null && hasPermission('report:create'))
+const canCreate = computed(() => writable.value && hasPermission('report:create'))
 
 async function load() {
   if (projectId === null) {
@@ -95,10 +99,11 @@ async function loadContext() {
       listProjectTasks(projectId, { page: 1, size: 100 }),
     ])
     isLeader.value = perms.leader
+    archived.value = perms.archived ?? false
     isPi.value = perms.labPi
     tasks.value = taskPage.items
   } catch (err) {
-    error.value = apiErrorMessage(err)
+    contextError.value = apiErrorMessage(err)
   }
 }
 
@@ -117,6 +122,7 @@ async function run(action: () => Promise<unknown>) {
 
 function startCreate() {
   editingId.value = null
+  editingNote.value = undefined
   form.weekStart = new Date().toISOString().slice(0, 10)
   form.work = ''
   form.blockers = ''
@@ -129,6 +135,7 @@ function startCreate() {
 
 function startEdit(report: ReportInfo) {
   editingId.value = report.id
+  editingNote.value = report.status === 'RETURNED' ? report.reviewNote : undefined
   form.weekStart = report.weekStart
   form.work = report.work ?? ''
   form.blockers = report.blockers ?? ''
@@ -205,9 +212,12 @@ onMounted(async () => {
           <button v-if="canCreate" type="button" class="primary" @click="startCreate">写周报</button>
       </template>
     </PageHeading>
+    <p v-if="archived" class="notice">项目已归档，周报仅供查看。</p>
+    <p v-if="contextError" class="error" role="alert">{{ contextError }}，暂时只能查看周报。</p>
     <p v-if="error" class="error" role="alert">{{ error }}</p>
-    <section v-if="editing" ref="editor" class="card editor-panel" tabindex="-1" aria-labelledby="report-editor-title">
+    <section v-if="editing && writable" ref="editor" class="card editor-panel" tabindex="-1" aria-labelledby="report-editor-title">
       <h2 id="report-editor-title">{{ editingId === null ? '新建周报' : '编辑周报' }}</h2>
+      <p v-if="editingNote" class="notice review-note"><strong>退回意见</strong>　{{ editingNote }}</p>
       <p class="notice">周起始日会自动归一到所在周的周一；提交后正文只读，需要修改请让负责人退回。</p>
       <form @submit.prevent="save">
         <div class="grid-2">
@@ -266,16 +276,23 @@ onMounted(async () => {
               <th scope="col" role="columnheader">状态</th>
               <th scope="col" role="columnheader">本周工作</th>
               <th scope="col" role="columnheader">阻塞项</th>
-              <th scope="col" role="columnheader">操作</th>
+              <th v-if="writable" scope="col" role="columnheader">操作</th>
             </tr>
           </thead>
           <tbody role="rowgroup">
             <tr role="row" v-for="report in reports" :key="report.id">
               <td role="cell" class="record-title">{{ formatDate(report.weekStart) }}</td>
               <td role="cell" data-label="状态"><span :class="statusTagClass(report.status)">{{ reportStatusLabel[report.status] }}</span></td>
-              <td role="cell" data-label="本周工作">{{ report.work || '—' }}</td>
+              <td role="cell" data-label="本周工作">
+                <div>
+                  {{ report.work || '—' }}
+                  <p v-if="report.status === 'RETURNED' && report.reviewNote" class="review-note">
+                    <strong>退回意见</strong>　{{ report.reviewNote }}
+                  </p>
+                </div>
+              </td>
               <td role="cell" data-label="阻塞项">{{ report.blockers || '—' }}</td>
-              <td role="cell" class="record-actions">
+              <td v-if="writable" role="cell" class="record-actions">
                 <button
                   v-if="report.authorId === myId && ['DRAFT', 'RETURNED'].includes(report.status)"
                   type="button"
@@ -308,7 +325,7 @@ onMounted(async () => {
               </td>
             </tr>
             <tr role="row" v-if="reports.length === 0 && !loading">
-              <td role="cell" colspan="5" class="muted">
+              <td role="cell" :colspan="writable ? 5 : 4" class="muted">
                 {{ appliedWeek ? '该周没有符合条件的周报。' : '还没有周报。每周同一个人在同一项目下只能写一份。' }}
               </td>
             </tr>
@@ -333,3 +350,8 @@ onMounted(async () => {
 
   </AppLayout>
 </template>
+
+<style scoped>
+.review-note { white-space: pre-wrap; overflow-wrap: anywhere; }
+td .review-note { margin: 6px 0 0; color: var(--brand-dark); }
+</style>

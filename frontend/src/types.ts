@@ -148,6 +148,7 @@ export interface ProjectReviewInfo {
 export interface ProjectPermissionInfo {
   leader: boolean
   labPi: boolean
+  archived: boolean
 }
 
 export interface TaskInfo {
