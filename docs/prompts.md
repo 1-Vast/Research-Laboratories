@@ -143,3 +143,9 @@ Service 检查 lab/project 成员关系、负责人和作者。列表先按作�
 在讨论用独立分支实现 WebSocket 预约通知、通过 PR 交给队友评审后，用户的原始指令为「可以，请你帮我完成」。
 
 Codex 修改了 `BookingService`、`BookingChanged`、`BookingSocket`、`BookingSocketConfig`、JWT 握手认证、前端 `bookingEvents.ts`、`App.vue`、`ResourcesView.vue` 和代理配置，并增加 `BookingSocketTest`。自动检查包括完整后端测试、前端构建和三个独立浏览器会话联调。人工修改和评审意见由实际参与者按 PR 记录补充。
+
+## Redis 缓存与登录限流（2026-12-13）
+
+讨论在独立分支接入 Redis 并交给队友评审后，用户的原始指令为「可以，你继续开发」。
+
+Codex 接入 Jedis，修改 `ResourceService`、`LoginThrottle`、Nginx、Compose 和资源冒烟脚本，新增 `ResourcePageCache`、共享连接配置及相关测试。使用独立数据库验证了缓存命中、权限变化、事务提交与回滚、共享限流和断连恢复。人工修改和评审意见按实际 PR 记录补充。

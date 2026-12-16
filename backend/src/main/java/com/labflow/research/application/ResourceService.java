@@ -6,6 +6,7 @@ import com.labflow.research.domain.LabResource;
 import com.labflow.research.domain.repository.BookingRepository;
 import com.labflow.research.domain.repository.LabScopeRepository;
 import com.labflow.research.domain.repository.ResourceRepository;
+import com.labflow.research.infrastructure.ResourcePageCache;
 import com.labflow.shared.api.PageResult;
 import com.labflow.shared.api.SortSpec;
 import com.labflow.shared.audit.AuditRecorder;
@@ -37,14 +38,17 @@ public class ResourceService {
     private final LabScopeRepository labScope;
     private final Clock clock;
     private final AuditRecorder audit;
+    private final ResourcePageCache cache;
 
     public ResourceService(ResourceRepository resources, BookingRepository bookings,
-                           LabScopeRepository labScope, Clock clock, AuditRecorder audit) {
+                           LabScopeRepository labScope, Clock clock, AuditRecorder audit,
+                           ResourcePageCache cache) {
         this.resources = resources;
         this.bookings = bookings;
         this.labScope = labScope;
         this.clock = clock;
         this.audit = audit;
+        this.cache = cache;
     }
 
     @Transactional(readOnly = true)
@@ -55,7 +59,11 @@ public class ResourceService {
             throw new BusinessException(ErrorCode.LAB_SCOPE_FORBIDDEN);
         }
         SortSpec sortSpec = SortSpec.parse(sort, SORTABLE_FIELDS, "name");
-        return resources.search(memberLabIds, labId, enabled, keyword, page, size, sortSpec);
+        if (memberLabIds.isEmpty()) {
+            return PageResult.of(List.of(), 0, page, size);
+        }
+        return cache.read(memberLabIds, labId, enabled, keyword, page, size, sortSpec,
+                () -> resources.search(memberLabIds, labId, enabled, keyword, page, size, sortSpec));
     }
 
     @Transactional(readOnly = true)
@@ -80,6 +88,7 @@ public class ResourceService {
                 command.category(), command.description(), Instant.now(clock)));
         audit.record(actorId, "resource.create", "lab_resource", saved.id(), AuditRecorder.RESULT_SUCCESS,
                 "labId=" + saved.labId());
+        cache.invalidateAfterCommit();
         return saved;
     }
 
@@ -94,6 +103,7 @@ public class ResourceService {
         resource.update(command.name(), command.category(), command.description(), Instant.now(clock));
         LabResource saved = resources.save(resource);
         audit.record(actorId, "resource.update", "lab_resource", id, AuditRecorder.RESULT_SUCCESS, null);
+        cache.invalidateAfterCommit();
         return saved;
     }
 
@@ -112,6 +122,7 @@ public class ResourceService {
         LabResource saved = resources.save(resource);
         audit.record(actorId, enabled ? "resource.enable" : "resource.disable", "lab_resource", id,
                 AuditRecorder.RESULT_SUCCESS, "activeBookings=" + bookings.countActiveByResource(id));
+        cache.invalidateAfterCommit();
         return saved;
     }
 

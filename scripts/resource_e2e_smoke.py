@@ -50,6 +50,9 @@ name = "smoke-" + uuid.uuid4().hex[:12]
 status, result = call("POST", "/resources", pi, {"labId": lab, "name": name, "category": "GPU"})
 check("register resource", status, 201)
 resource = result["data"]["id"]
+status, result = call("GET", f"/resources?labId={lab}&keyword={name}", member)
+check("member can list resources", status, 200)
+check("new resource visible in catalog", result["data"]["items"][0]["id"], resource)
 status, result = call("GET", f"/resources/{resource}", member)
 check("member can read resource", status, 200)
 check("resource name", result["data"]["name"], name)

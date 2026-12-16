@@ -287,8 +287,7 @@ python scripts/e2e_smoke.py
 
 - PostgreSQL 集成测试覆盖单实例下的迁移、约束与主链路；**多线程并发审批/提交**等并发用例尚未编写（乐观锁逻辑已由"过期版本 409"用例覆盖，但不是真并发）；
 - 未做浏览器 E2E（Playwright 等），端到端验证通过真实 HTTP 脚本完成，**不覆盖前端渲染与交互**；
-- 未做压力测试、Redis 失效回退、WebSocket 认证等第三阶段内容；
-- 登录限流为**进程内固定窗口**实现（重启清零、多实例不共享），第三阶段替换为 Redis 计数；
+- 尚未验证持续高负载或多节点 Redis 故障切换。Redis 断连时，各后端实例分别限流，恢复后不会把本机记录合并到 Redis。
 - 访问日志只记录方法、路径、状态、耗时与用户名，不记录请求体、查询串和令牌。
 
 ## 7. 覆盖率口径
@@ -298,6 +297,22 @@ JaCoCo 统计 `LINE_COVERED / (LINE_COVERED + LINE_MISSED)`，排除启动类、
 
 > 覆盖率是门禁不是目标。第二阶段每加一个模块都先掉覆盖率（B1 后 69%、B2 后 81%），靠补测试拉回 92.8%——这个波动本身说明门禁在起作用，而不是数字好看。
 
+
+## Redis 集成与故障回退
+
+Redis 分支使用 JDK 17 执行 `mvnw.cmd -B -ntp clean verify`，365 个常规用例通过，零跳过。整体行覆盖率 93.58%（3526/3768），身份与科研 `application` 包中 11 个 `*Service` 类合计 94.42%（999/1058），覆盖率门禁通过。另有两项独立的真实 Redis 集成测试。
+
+常规测试无需 Redis。现有 CI 使用 Compose 启动 Redis 7.4 并运行资源目录 HTTP 冒烟。验证缓存命中与共享计数需单独运行 `RedisIntegrationIT`。进入 `backend` 后执行以下命令，Windows 将 `./mvnw` 换为 `.\mvnw.cmd`。临时容器无需密码，请确保当前终端没有设置 `LABFLOW_REDIS_PASSWORD`。
+
+```bash
+docker run --rm -d --name labflow-redis-test -p 127.0.0.1:16379:6379 redis:7.4-alpine
+./mvnw "-Dredis.test.port=16379" -Dtest=RedisIntegrationIT test
+docker stop labflow-redis-test
+```
+
+测试使用独立 H2 内存库与随机 Redis 前缀，仅清理该前缀下的键。两次相同目录查询只调用一次资源仓储，验证缓存有效期、回滚保留缓存、提交后刷新以及成员移出后的拒绝访问。两个限流器交替记录失败，验证共享计数、过期时间和成功清零。
+
+本地使用 Redis 5.0.14.1 验证上述两项，并用下节的 HTTP 脚本复验断连。启动独立内存库后端前设置 `LABFLOW_REDIS_ENABLED=true` 和对应的 `LABFLOW_REDIS_PORT`。保持后端运行，在 Redis 在线、停止、重新启动后三次执行脚本，每轮 28 项断言均通过。后端日志依次出现 `Redis unavailable` 和 `Redis connection restored`。单元测试 `LoginThrottleTest` 另验证断连时的本地限流窗口。
 
 ## 资源预约真实 HTTP 冒烟
 
