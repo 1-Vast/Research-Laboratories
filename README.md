@@ -373,6 +373,9 @@ sequenceDiagram
 | POST | `/api/v1/bookings/{id}/review` | `booking:review`（PI，且不能自审） |
 | POST | `/api/v1/bookings/{id}/cancel` | `booking:cancel`（仅申请人本人） |
 
+预约列表默认按 `startAt` 升序排列。主排序字段相同时，按相同方向的 `id` 排序，确保翻页顺序稳定。
+时间筛选返回与 `[from, to)` 相交的预约，两端均可省略。若同时传入两端，`from` 必须早于 `to`，否则返回 HTTP 400（`VALIDATION_FAILED`）。
+
 **实验室、成果和附件**
 
 - 实验室：`GET/POST /labs`、`GET /labs/administration`、`GET /labs/managed`、`PATCH /labs/{id}/pi`、`DELETE /labs/{id}/pi/{userId}`、`GET/PUT/DELETE /labs/{id}/members[/{userId}]`。按平台能力与实验室 PI 关系共同校验。

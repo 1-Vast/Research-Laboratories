@@ -10,10 +10,14 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MvcResult;
 
 import java.time.Year;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -318,6 +322,64 @@ class BookingApiTest extends ApiTestSupport {
                         .content(json(Map.of("version", 42))))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("BOOKING_APPLICANT_REQUIRED"));
+    }
+
+    @Test
+    @DisplayName("同一时刻的 60 条预约分页后无重复、无遗漏，同值按编号同向排序")
+    void stablePagesForTiedBookings() throws Exception {
+        long resource = newResource(labId("LAB-A"), uniqueName("分页排序"));
+        String token = loginAsResearcher();
+        List<Long> ids = new ArrayList<>();
+        for (int i = 0; i < 60; i++) {
+            ids.add(book(token, resource, NEXT_YEAR + "-04-11T09:00:00Z", NEXT_YEAR + "-04-11T10:00:00Z"));
+        }
+        String url = "/api/v1/bookings?resourceId=" + resource + "&size=10";
+        assertThat(collectPages(url, token)).containsExactlyElementsOf(ids);
+        Collections.reverse(ids);
+        assertThat(collectPages(url + "&sort=status,desc", token)).containsExactlyElementsOf(ids);
+        assertThat(collectPages(url + "&sort=id,desc", token)).containsExactlyElementsOf(ids);
+    }
+
+    private List<Long> collectPages(String url, String token) throws Exception {
+        List<Long> ids = new ArrayList<>();
+        for (int page = 1; page <= 6; page++) {
+            MvcResult response = getWithToken(url + "&page=" + page, token)
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.total").value(60))
+                    .andExpect(jsonPath("$.data.items.length()").value(10))
+                    .andReturn();
+            List<Number> pageIds = JsonPath.read(response.getResponse().getContentAsString(), "$.data.items[*].id");
+            pageIds.forEach(id -> ids.add(id.longValue()));
+        }
+        return ids;
+    }
+
+    @Test
+    @DisplayName("查询预约时拒绝相等或反向的起止时间")
+    void invalidSearchRangeRejected() throws Exception {
+        String token = loginAsResearcher();
+        String url = "/api/v1/bookings?from=2027-04-12T10:00:00Z&to=";
+        for (String to : List.of("2027-04-12T10:00:00Z", "2027-04-12T09:00:00Z")) {
+            getWithToken(url + to, token).andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+        }
+    }
+
+    @Test
+    @DisplayName("预约查询支持单边界，按左闭右开区间匹配相交的预约")
+    void searchRangeSupportsOpenBounds() throws Exception {
+        long resource = newResource(labId("LAB-A"), uniqueName("范围查询"));
+        String token = loginAsResearcher();
+        String start = NEXT_YEAR + "-04-12T09:00:00Z";
+        String end = NEXT_YEAR + "-04-12T10:00:00Z";
+        book(token, resource, start, end);
+        String url = "/api/v1/bookings?resourceId=" + resource;
+        getWithToken(url + "&from=" + end, token).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.total").value(0));
+        getWithToken(url + "&to=" + start, token).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.total").value(0));
+        getWithToken(url + "&from=" + start + "&to=" + end, token).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.total").value(1));
     }
 
     @Test

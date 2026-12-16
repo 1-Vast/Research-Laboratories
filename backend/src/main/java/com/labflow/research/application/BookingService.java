@@ -56,6 +56,9 @@ public class BookingService {
     @Transactional(readOnly = true)
     public PageResult<ResourceBooking> list(Long actorId, Long resourceId, Long labId, BookingStatus status,
                                             Instant from, Instant to, int page, int size, String sort) {
+        if (from != null && to != null && !from.isBefore(to)) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "预约查询的开始时间必须早于结束时间");
+        }
         SortSpec sortSpec = SortSpec.parse(sort, SORTABLE_FIELDS, "startAt");
         return bookings.search(actorId, labScope.findPiLabIds(actorId), resourceId, labId, status,
                 from, to, page, size, sortSpec);

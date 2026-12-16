@@ -57,7 +57,10 @@ public class BookingRepositoryAdapter implements BookingRepository {
                                               int page, int size, SortSpec sort) {
         List<Long> scope = piLabIds == null || piLabIds.isEmpty() ? EMPTY_SCOPE : piLabIds;
         Sort.Direction direction = sort.ascending() ? Sort.Direction.ASC : Sort.Direction.DESC;
-        PageRequest pageRequest = PageRequest.of(page - 1, size, Sort.by(direction, sort.field()));
+        Sort ordering = "id".equals(sort.field())
+                ? Sort.by(direction, "id")
+                : Sort.by(direction, sort.field(), "id");
+        PageRequest pageRequest = PageRequest.of(page - 1, size, ordering);
         Page<ResourceBookingJpaEntity> result = bookings.searchScoped(actorId, scope, resourceId, labId, status,
                 from, to, pageRequest);
         return PageResult.of(result.getContent().stream().map(ResourceMapper::toDomain).toList(),
