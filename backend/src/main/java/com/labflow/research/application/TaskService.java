@@ -154,6 +154,14 @@ public class TaskService {
     }
 
     @Transactional
+    void releaseFailedReservation(Long taskId, UUID id, Long actorId) {
+        requireTaskForUpdate(taskId);
+        attachments.findUnbound(taskId, actorId).stream()
+                .filter(item -> item.id().equals(id) && !item.ready())
+                .findFirst().ifPresent(item -> discardStagedAttachment(item, actorId));
+    }
+
+    @Transactional
     public void discardAttachment(Long taskId, UUID id, Long actorId) {
         requireSubmittableTaskForUpdate(taskId, actorId, null);
         discardStagedAttachment(requireUnboundAttachment(taskId, id, actorId), actorId);
@@ -232,6 +240,7 @@ public class TaskService {
             throw new BusinessException(ErrorCode.VALIDATION_FAILED, "附件列表包含无效或重复的附件编号");
         }
         Instant now = Instant.now(clock);
+        checkStagedAttachments(taskId, actorId, ids, now);
         int submissionNo = tasks.nextSubmissionNo(taskId);
         TaskSubmission submission = task.submit(actorId, command.content(), !ids.isEmpty(), submissionNo, now);
         Task saved = tasks.save(task);
@@ -241,10 +250,26 @@ public class TaskService {
                 throw new BusinessException(ErrorCode.VALIDATION_FAILED, "附件不属于本次交付、已绑定或已过期");
             }
         }
-        discardStagedAttachments(taskId, actorId);
         audit.record(actorId, "task.submit", "task", taskId, AuditRecorder.RESULT_SUCCESS,
                 "submissionNo=" + submissionNo);
         return saved;
+    }
+
+    // 在任务行锁内比较快照。暂存区由同一受派人的多个窗口共享，未选择的附件不能视作删除请求。
+    private void checkStagedAttachments(Long taskId, Long actorId, List<UUID> ids, Instant now) {
+        List<TaskAttachment> staged = attachments.findUnbound(taskId, actorId);
+        Set<UUID> available = staged.stream().filter(item -> item.availableAt(now))
+                .map(TaskAttachment::id).collect(Collectors.toSet());
+        if (!available.containsAll(ids)) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "附件不属于本次交付、已移除或已过期，请刷新附件");
+        }
+        if (available.size() != ids.size()) {
+            throw new BusinessException(ErrorCode.VERSION_CONFLICT, "暂存附件已变化，请刷新附件并确认后重新提交");
+        }
+        if (staged.stream().anyMatch(item -> !item.ready()
+                && item.createdAt().plus(TaskAttachment.UPLOAD_TTL).isAfter(now))) {
+            throw new BusinessException(ErrorCode.VERSION_CONFLICT, "还有附件正在上传，请等待完成后刷新附件");
+        }
     }
 
     /** 一般由负责人验收，负责人的交付由本实验室 PI 验收。领域层禁止自审。 */

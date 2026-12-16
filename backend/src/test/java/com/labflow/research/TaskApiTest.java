@@ -443,6 +443,90 @@ class TaskApiTest extends ApiTestSupport {
                 .andExpect(jsonPath("$.data[0].attachments[0].id").value(current.id().toString()));
     }
 
+    private long startedAttachmentTask(String name, String member) throws Exception {
+        String leader = login(LEADER, DEMO_PASSWORD);
+        long projectId = activeProjectWithMember(leader, name);
+        long taskId = createTask(leader, projectId, userId(RESEARCHER_A), name);
+        postJsonWithToken("/api/v1/tasks/" + taskId + "/start", Map.of("version", 0), member)
+                .andExpect(status().isOk());
+        return taskId;
+    }
+
+    @Test
+    @DisplayName("旧窗口漏掉另一窗口新上传的附件时拒绝提交，刷新后能完整交付")
+    void staleAttachmentListDoesNotDiscardOtherUploads() throws Exception {
+        String member = login(RESEARCHER_A, DEMO_PASSWORD);
+        long actor = userId(RESEARCHER_A);
+        long id = startedAttachmentTask("多窗口交付", member);
+        String task = "/api/v1/tasks/" + id;
+        var file = pdfAttachment();
+        var first = taskService.reserveAttachment(id, "a.pdf", file.getSize(), actor);
+        taskService.completeAttachment(id, first.id(), file, actor);
+        var second = taskService.reserveAttachment(id, "b.pdf", file.getSize(), actor);
+        taskService.completeAttachment(id, second.id(), file, actor);
+
+        postJsonWithToken(task + "/submit", Map.of("version", 1, "content", "只提交正文"), member)
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("VERSION_CONFLICT"));
+        postJsonWithToken(task + "/submit", Map.of("version", 1, "attachmentIds", List.of(first.id())), member)
+                .andExpect(status().isConflict());
+        getWithToken(task + "/submissions", member).andExpect(jsonPath("$.data").isEmpty());
+        getWithToken(task + "/attachments/staged", member).andExpect(jsonPath("$.data.length()").value(2));
+        postJsonWithToken(task + "/submit", Map.of("version", 1,
+                "attachmentIds", List.of(second.id(), first.id())), member).andExpect(status().isOk());
+        getWithToken(task + "/submissions", member).andExpect(jsonPath("$.data[0].attachments.length()").value(2));
+        assertThat(jdbc.queryForObject("select count(*) from artifact_object_deletions where object_key in (?, ?)",
+                Integer.class, first.objectKey(), second.objectKey())).isZero();
+    }
+
+    @Test
+    @DisplayName("预登记与上传完成之间，其他窗口不能提交并删除正在上传的附件")
+    void pendingUploadSurvivesConcurrentSubmit() throws Exception {
+        String member = login(RESEARCHER_A, DEMO_PASSWORD);
+        long actor = userId(RESEARCHER_A);
+        long id = startedAttachmentTask("上传中交付", member);
+        String task = "/api/v1/tasks/" + id;
+        var file = pdfAttachment();
+        var pending = taskService.reserveAttachment(id, "pending.pdf", file.getSize(), actor);
+        postJsonWithToken(task + "/submit", Map.of("version", 1, "content", "正文"), member)
+                .andExpect(status().isConflict());
+        taskService.completeAttachment(id, pending.id(), file, actor);
+        getWithToken(task + "/attachments/staged", member)
+                .andExpect(jsonPath("$.data[0].id").value(pending.id().toString()));
+    }
+
+    @Test
+    @DisplayName("文件校验和存储失败立即释放最后一个名额，不影响先前的暂存附件")
+    void failedUploadsReleaseCapacityImmediately() throws Exception {
+        String member = login(RESEARCHER_A, DEMO_PASSWORD);
+        long actor = userId(RESEARCHER_A);
+        long id = startedAttachmentTask("失败释放名额", member);
+        String task = "/api/v1/tasks/" + id;
+        var file = pdfAttachment();
+        for (int i = 1; i < SubmitTaskCommand.MAX_ATTACHMENTS; i++) {
+            var reserved = taskService.reserveAttachment(id, i + ".pdf", file.getSize(), actor);
+            taskService.completeAttachment(id, reserved.id(), file, actor);
+        }
+        var bad = new MockMultipartFile("file", "bad.pdf", "application/pdf", new byte[]{1, 2, 3});
+        mockMvc.perform(multipart(task + "/attachments").file(bad).header("Authorization", "Bearer " + member))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+        assertThat(jdbc.queryForObject("select count(*) from task_attachments where task_id = ?", Integer.class, id))
+                .isEqualTo(SubmitTaskCommand.MAX_ATTACHMENTS - 1);
+        List<String> failedKeys = new java.util.ArrayList<>();
+        doAnswer(call -> {
+            failedKeys.add(call.getArgument(0));
+            throw new BusinessException(ErrorCode.INTERNAL_ERROR, "存储失败");
+        }).doNothing().when(storage).put(any(), any(), eq(file.getSize()), eq("application/pdf"));
+        mockMvc.perform(multipart(task + "/attachments").file(file).header("Authorization", "Bearer " + member))
+                .andExpect(status().isInternalServerError());
+        assertThat(failedKeys).hasSize(1);
+        assertThat(jdbc.queryForObject("select count(*) from artifact_object_deletions where object_key = ?",
+                Integer.class, failedKeys.get(0))).isOne();
+        mockMvc.perform(multipart(task + "/attachments").file(file).header("Authorization", "Bearer " + member))
+                .andExpect(status().isCreated());
+        getWithToken(task + "/attachments/staged", member)
+                .andExpect(jsonPath("$.data.length()").value(SubmitTaskCommand.MAX_ATTACHMENTS));
+    }
+
     private MockMultipartFile pdfAttachment() {
         return new MockMultipartFile("file", "report.pdf", "application/pdf",
                 "%PDF-1.7 attachment".getBytes(StandardCharsets.US_ASCII));

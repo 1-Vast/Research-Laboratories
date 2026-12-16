@@ -1,5 +1,6 @@
 package com.labflow.research.interfaces.rest;
 
+import com.labflow.research.application.TaskAttachmentUpload;
 import com.labflow.research.application.TaskService;
 import com.labflow.research.application.command.CreateTaskCommand;
 import com.labflow.research.application.command.ReviewTaskCommand;
@@ -60,9 +61,11 @@ import java.util.UUID;
 public class TaskController {
 
     private final TaskService taskService;
+    private final TaskAttachmentUpload uploads;
 
-    public TaskController(TaskService taskService) {
+    public TaskController(TaskService taskService, TaskAttachmentUpload uploads) {
         this.taskService = taskService;
+        this.uploads = uploads;
     }
 
     @GetMapping("/tasks/mine")
@@ -176,10 +179,7 @@ public class TaskController {
     @ResponseStatus(HttpStatus.CREATED)
     @PreAuthorize("hasAuthority('task:submit')")
     public ApiResponse<TaskAttachmentVo> stage(@PathVariable Long id, @RequestPart("file") MultipartFile file) {
-        Long actorId = CurrentUser.requireUserId();
-        // 两个独立事务，写对象前先提交预登记，以便崩溃后能对账。
-        var attachment = taskService.reserveAttachment(id, file.getOriginalFilename(), file.getSize(), actorId);
-        taskService.completeAttachment(id, attachment.id(), file, actorId);
+        var attachment = uploads.stage(id, file, CurrentUser.requireUserId());
         return ApiResponse.ok(TaskAttachmentVo.of(attachment), TraceContext.currentTraceId());
     }
 
