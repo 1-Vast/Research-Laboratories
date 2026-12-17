@@ -12,6 +12,7 @@ import type { BookingInfo, BookingStatus, LabInfo, ResourceCategory, ResourceInf
 const categories: Record<ResourceCategory, string> = { WORKSTATION: '工作站', GPU: 'GPU', SERVER: '服务器', EQUIPMENT: '仪器设备' }
 const statuses: Record<BookingStatus, string> = { PENDING: '待审批', APPROVED: '已通过', REJECTED: '已驳回', CANCELED: '已取消' }
 const labs = ref<LabInfo[]>([])
+const labLookupFailed = ref(false)
 const labId = ref<number | ''>('')
 const resources = ref<ResourceInfo[]>([])
 const bookings = ref<BookingInfo[]>([])
@@ -178,23 +179,30 @@ function labName(id: number) { return labs.value.find(lab => lab.id === id)?.nam
 function resourceName(id: number) { return bookingResourceNames.value[id] || resources.value.find(resource => resource.id === id)?.name || `资源 #${id}` }
 function date(value: string) { return new Date(value).toLocaleString() }
 
-onMounted(() => run(async () => {
-  labs.value = await listMyLabs()
-}))
+onMounted(() => {
+  void run()
+  if (hasPermission('lab:read')) {
+    listMyLabs()
+      .then(result => { labs.value = result })
+      .catch(() => { labLookupFailed.value = true })
+  }
+})
 </script>
 
 <template>
   <AppLayout>
     <PageHeading title="资源预约" description="查看实验资源、申请使用时段并跟踪审批状态。">
       <template #actions>
-          <button v-if="hasPermission('resource:manage')" class="primary" type="button" @click="edit()">登记资源</button>
+          <button v-if="hasPermission('resource:manage') && labs.length" class="primary" type="button" @click="edit()">登记资源</button>
       </template>
     </PageHeading>
     <p v-if="error" class="error" role="alert">{{ error }}</p>
+    <p v-if="labLookupFailed" class="notice" role="status">实验室列表暂不可用，已按编号显示，仍可浏览授权资源。</p>
     <section v-if="editing" ref="resourceEditor" class="card editor-panel" tabindex="-1" aria-labelledby="resource-editor-title">
       <h2 id="resource-editor-title">{{ editingResource ? '编辑资源' : '登记资源' }}</h2>
       <form @submit.prevent="saveResource">
-        <div class="field"><label for="resource-lab">实验室</label><select id="resource-lab" v-model="form.labId" :disabled="!!editingResource" required><option value="">请选择</option><option v-for="lab in labs" :key="lab.id" :value="lab.id">{{ lab.name }}</option></select></div>
+        <p v-if="editingResource">{{ labName(editingResource.labId) }}</p>
+        <div v-else class="field"><label for="resource-lab">实验室</label><select id="resource-lab" v-model="form.labId" required><option value="">请选择</option><option v-for="lab in labs" :key="lab.id" :value="lab.id">{{ lab.name }}</option></select></div>
         <div class="field"><label for="resource-name">名称</label><input id="resource-name" v-model="form.name" maxlength="120" required /></div>
         <div class="field"><label for="resource-category">类别</label><select id="resource-category" v-model="form.category"><option v-for="(label, key) in categories" :key="key" :value="key">{{ label }}</option></select></div>
         <div class="field"><label for="resource-description">说明</label><textarea id="resource-description" v-model="form.description" maxlength="500" /></div>
@@ -214,7 +222,7 @@ onMounted(() => run(async () => {
     </section>
 
     <section class="card record-panel">
-      <div class="field">
+      <div v-if="labs.length" class="field">
         <label for="resource-lab-filter">实验室</label>
         <select id="resource-lab-filter" v-model="labId" :disabled="saving" @change="filter">
           <option value="">全部实验室</option>
