@@ -21,6 +21,7 @@ public class User {
     private int authVersion;
     private Instant createdAt;
     private Instant updatedAt;
+    private Instant deletedAt;
     private final Set<Role> roles = new LinkedHashSet<>();
 
     private User() {
@@ -51,7 +52,7 @@ public class User {
     /** 由持久化适配器重建聚合，不做业务校验。 */
     public static User restore(Long id, String username, String passwordHash, String email, String displayName,
                                boolean enabled, int authVersion, Instant createdAt, Instant updatedAt,
-                               Set<Role> roles) {
+                               Instant deletedAt, Set<Role> roles) {
         User user = new User();
         user.id = id;
         user.username = username;
@@ -62,6 +63,7 @@ public class User {
         user.authVersion = authVersion;
         user.createdAt = createdAt;
         user.updatedAt = updatedAt;
+        user.deletedAt = deletedAt;
         user.roles.clear();
         if (roles != null) {
             user.roles.addAll(roles);
@@ -92,6 +94,9 @@ public class User {
     }
 
     public void enable(Instant now) {
+        if (deletedAt != null) {
+            throw new IllegalStateException("已删除的用户不可重新启用");
+        }
         if (this.enabled) {
             return;
         }
@@ -103,6 +108,16 @@ public class User {
         this.enabled = false;
         this.authVersion++;
         this.updatedAt = now;
+    }
+
+    public void delete(Instant now) {
+        disable(now);
+        roles.clear();
+        this.deletedAt = now;
+    }
+
+    public Instant deletedAt() {
+        return deletedAt;
     }
 
     public boolean hasPermission(String permissionCode) {

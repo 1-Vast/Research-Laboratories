@@ -66,6 +66,30 @@ class ProjectApiTest extends ApiTestSupport {
     }
 
     @Test
+    @DisplayName("删除账号结束成员资格，同时保留实验室和项目的关联历史")
+    void deletingUserRetiresMembershipsWithoutDeletingHistory() throws Exception {
+        long user = registerUser(uniqueUsername("retired"));
+        long lab = labId("LAB-A");
+        long project = createProject(login(LEADER, DEMO_PASSWORD), lab, "成员历史");
+        jdbc.update("""
+                insert into lab_members(lab_id, user_id, member_type, joined_at)
+                values (?, ?, 'MEMBER', current_timestamp)
+                """, lab, user);
+        jdbc.update("""
+                insert into project_members(project_id, user_id, member_type, joined_at)
+                values (?, ?, 'MEMBER', current_timestamp)
+                """, project, user);
+
+        mockMvc.perform(delete("/api/v1/admin/users/" + user)
+                        .header("Authorization", "Bearer " + loginAsAdmin()))
+                .andExpect(status().isNoContent());
+        assertThat(jdbc.queryForObject("select active from lab_members where user_id = ? and lab_id = ?",
+                Boolean.class, user, lab)).isFalse();
+        assertThat(jdbc.queryForObject("select active from project_members where user_id = ? and project_id = ?",
+                Boolean.class, user, project)).isFalse();
+    }
+
+    @Test
     @DisplayName("负责人在自己实验室创建项目：返回草稿，版本从 0 开始")
     void leaderCreatesDraftProject() throws Exception {
         String token = login(LEADER, DEMO_PASSWORD);

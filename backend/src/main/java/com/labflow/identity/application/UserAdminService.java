@@ -15,6 +15,7 @@ import com.labflow.shared.api.SortSpec;
 import com.labflow.shared.audit.AuditRecorder;
 import com.labflow.shared.error.BusinessException;
 import com.labflow.shared.error.ErrorCode;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
@@ -44,10 +45,12 @@ public class UserAdminService {
     private final PasswordPolicy passwordPolicy;
     private final Clock clock;
     private final AuditRecorder audit;
+    private final ApplicationEventPublisher events;
 
     public UserAdminService(UserRepository users, RoleRepository roles, SessionRepository sessions,
                             RefreshTokenRepository refreshTokens, PasswordEncoder passwordEncoder,
-                            PasswordPolicy passwordPolicy, Clock clock, AuditRecorder audit) {
+                            PasswordPolicy passwordPolicy, Clock clock, AuditRecorder audit,
+                            ApplicationEventPublisher events) {
         this.users = users;
         this.roles = roles;
         this.sessions = sessions;
@@ -56,6 +59,7 @@ public class UserAdminService {
         this.passwordPolicy = passwordPolicy;
         this.clock = clock;
         this.audit = audit;
+        this.events = events;
     }
 
     @Transactional(readOnly = true)
@@ -148,8 +152,9 @@ public class UserAdminService {
         User user = getForUpdate(id);
         assertNotLastAdmin(user);
         Instant now = Instant.now(clock);
-        user.disable(now);
+        user.delete(now);
         users.save(user);
+        events.publishEvent(new UserDeleted(id));
         sessions.revokeAllByUserId(id, now);
         refreshTokens.revokeByUserId(id, now);
         audit.record(actorId, "user.delete", "user", id, AuditRecorder.RESULT_SUCCESS, "logical-delete");
