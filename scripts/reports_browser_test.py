@@ -27,6 +27,7 @@ class ReportPageTests(unittest.TestCase):
         self.page.set_default_timeout(5000)
         self.addCleanup(self.page.close)
         self.user_id = 1
+        self.review_permission = True
         self.draft = dict(id=10, authorId=1, work="草稿", status="DRAFT", version=0, taskIds=[101])
         self.page.route("**/api/v1/**", self.mock_api)
         self.page.goto(BASE + "/reports?projectId=1")
@@ -37,10 +38,11 @@ class ReportPageTests(unittest.TestCase):
         url = urlsplit(req.url)
         path = url.path.removeprefix("/api/v1")
         if path == "/auth/refresh":
-            user = dict(id=self.user_id, roles=[], permissions=["report:read", "report:create", "report:review"])
+            permissions = ["report:read", "report:create"]
+            if self.review_permission:
+                permissions.append("report:review")
+            user = dict(id=self.user_id, roles=[], permissions=permissions)
             data = dict(accessToken="test", user=user)
-        elif path == "/projects/1/permissions":
-            data = dict(leader=self.user_id == 1, labPi=self.user_id == 3)
         elif path == "/projects/1/tasks":
             params = parse_qs(url.query)
             size = int(params["size"][0])
@@ -51,7 +53,9 @@ class ReportPageTests(unittest.TestCase):
         elif path == "/projects/1/reports" and req.method == "GET":
             rows = [self.draft, dict(id=11, authorId=1, status="SUBMITTED", work="负责人周报"),
                     dict(id=12, authorId=2, status="SUBMITTED", work="成员周报")]
-            data = dict(items=[dict(row, weekStart="2026-11-02") for row in rows], total=len(rows))
+            reviewable = {1: [12], 3: [11]}.get(self.user_id, [])
+            data = dict(items=[dict(row, weekStart="2026-11-02") for row in rows], total=len(rows),
+                        archived=False, reviewableIds=reviewable)
         elif (path, req.method) in [("/reports/10", "PUT"), ("/projects/1/reports", "POST")]:
             self.draft.update(req.post_data_json)
             data = self.draft
@@ -95,6 +99,15 @@ class ReportPageTests(unittest.TestCase):
         self.user_id = 3
         self.page.reload()
         expect(leader.get_by_role("button")).to_have_text(["通过", "退回"])
+        expect(member.get_by_role("button")).to_have_count(0)
+
+    def test_review_permission_required_even_for_pi(self):
+        self.user_id = 3
+        self.review_permission = False
+        self.page.reload()
+        row = self.page.get_by_role("row").filter(has_text="负责人周报")
+        expect(row).to_be_visible()
+        expect(row.get_by_role("button")).to_have_count(0)
 
 
 if __name__ == "__main__":

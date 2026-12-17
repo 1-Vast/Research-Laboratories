@@ -8,7 +8,6 @@ import { apiErrorMessage } from '../api/http'
 import {
   createReport,
   deleteReport,
-  getProjectPermissions,
   listReports,
   reviewReport,
   submitReport,
@@ -22,8 +21,7 @@ const route = useRoute()
 const projectId = route.query.projectId ? Number(route.query.projectId) : null
 
 const reports = ref<ReportInfo[]>([])
-const isLeader = ref(false)
-const isPi = ref(false)
+const reviewableIds = ref<number[]>([])
 const archived = ref<boolean>()
 const contextError = ref('')
 const writable = computed(() => archived.value === false)
@@ -50,16 +48,19 @@ const form = reactive({
 })
 
 const myId = computed(() => authState.user?.id ?? 0)
-const canReview = computed(
-  () => (isLeader.value || isPi.value) && hasPermission('report:review'),
-)
+function canReview(report: ReportInfo) {
+  return writable.value && report.status === 'SUBMITTED' && report.authorId !== myId.value
+    && hasPermission('report:review') && reviewableIds.value.includes(report.id)
+}
 const canCreate = computed(() => writable.value && hasPermission('report:create'))
 
+let latestRequest = 0
 async function load() {
   if (projectId === null) {
     loading.value = false
     return
   }
+  const request = ++latestRequest
   loading.value = true
   error.value = ''
   try {
@@ -68,12 +69,19 @@ async function load() {
       size: size.value,
       weekStart: appliedWeek.value || undefined,
     })
+    if (request !== latestRequest) return
+    archived.value = result.archived
+    contextError.value = typeof result.archived === 'boolean' ? '' : '项目状态查询失败'
+    reviewableIds.value = result.reviewableIds ?? []
     reports.value = result.items
     total.value = result.total
   } catch (err) {
+    if (request !== latestRequest) return
+    reviewableIds.value = []
+    archived.value = undefined
     error.value = apiErrorMessage(err)
   } finally {
-    loading.value = false
+    if (request === latestRequest) loading.value = false
   }
 }
 
@@ -86,20 +94,6 @@ function applyWeek() {
 function clearWeek() {
   selectedWeek.value = ''
   return applyWeek()
-}
-
-async function loadContext() {
-  if (projectId === null) {
-    return
-  }
-  try {
-    const perms = await getProjectPermissions(projectId)
-    isLeader.value = perms.leader
-    archived.value = perms.archived ?? false
-    isPi.value = perms.labPi
-  } catch (err) {
-    contextError.value = apiErrorMessage(err)
-  }
 }
 
 async function run(action: () => Promise<unknown>) {
@@ -191,10 +185,7 @@ function remove(report: ReportInfo) {
   run(() => deleteReport(report.id))
 }
 
-onMounted(async () => {
-  await loadContext()
-  await load()
-})
+onMounted(load)
 </script>
 
 <template>
@@ -315,7 +306,7 @@ onMounted(async () => {
                 >
                   删除
                 </button>
-                <template v-if="canReview && report.authorId !== myId && report.status === 'SUBMITTED'">
+                <template v-if="canReview(report)">
                   <button type="button" class="primary" :disabled="busy" @click="approve(report)">通过</button>
                   <button type="button" :disabled="busy" @click="sendBack(report)">退回</button>
                 </template>

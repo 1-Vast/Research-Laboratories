@@ -60,20 +60,29 @@ public class ReportService {
         this.audit = audit;
     }
 
+    public record ReportPage(PageResult<Report> page, boolean archived, List<Long> reviewableIds) {}
+
     @Transactional(readOnly = true)
-    public PageResult<Report> list(Long projectId, Long authorId, ReportStatus status, LocalDate weekStart,
-                                   int page, int size, String sort, Long actorId) {
+    public ReportPage list(Long projectId, Long authorId, ReportStatus status, LocalDate weekStart,
+                           int page, int size, String sort, Long actorId) {
         Project project = requireProject(projectId);
-        boolean reviewer = assertCanReadProject(project, actorId);
+        ReviewScope scope = assertCanReadProject(project, actorId);
         SortSpec sortSpec = SortSpec.parse(sort, SORTABLE_FIELDS, "weekStart");
         LocalDate monday = weekStart == null ? null : Report.normalizeWeekStart(weekStart);
-        return reports.search(projectId, actorId, reviewer, authorId, status, monday, page, size, sortSpec);
+        PageResult<Report> result = reports.search(projectId, actorId, scope.reviewer(), authorId, status,
+                monday, page, size, sortSpec);
+        boolean archived = project.status() == ProjectStatus.ARCHIVED;
+        List<Long> reviewableIds = archived ? List.of() : result.items().stream()
+                .filter(report -> report.status() == ReportStatus.SUBMITTED && !report.isAuthor(actorId))
+                .filter(report -> scope.responsibleFor(project, report))
+                .map(Report::id).toList();
+        return new ReportPage(result, archived, reviewableIds);
     }
 
     @Transactional(readOnly = true)
     public Report get(Long id, Long actorId) {
         Report report = require(id);
-        boolean reviewer = assertCanReadProject(requireProject(report.projectId()), actorId);
+        boolean reviewer = assertCanReadProject(requireProject(report.projectId()), actorId).reviewer();
         if (!report.isAuthor(actorId) && !(reviewer && report.isLocked())) {
             throw new BusinessException(ErrorCode.FORBIDDEN, "无权查看该周报");
         }
@@ -163,10 +172,7 @@ public class ReportService {
         if (report.isAuthor(actorId)) {
             throw new BusinessException(ErrorCode.SELF_REVIEW_FORBIDDEN, "不能审核自己提交的周报");
         }
-        boolean authorized = project.isLeader(report.authorId())
-                ? labScope.isPi(project.labId(), actorId)
-                : project.isLeader(actorId) && members.isActiveMember(project.id(), actorId);
-        if (!authorized) {
+        if (!reviewScope(project, actorId).responsibleFor(project, report)) {
             throw new BusinessException(ErrorCode.PROJECT_LEADER_REQUIRED, "只有该周报对应的负责人可以审核");
         }
         assertWritableProject(project);
@@ -195,13 +201,30 @@ public class ReportService {
         reports.linkTasks(reportId, distinct);
     }
 
-    private boolean assertCanReadProject(Project project, Long actorId) {
+    /** 每页只查一次成员与 PI 身份，列表与审核写入共用同一条作者归属规则。 */
+    private record ReviewScope(boolean member, boolean leader, boolean pi) {
+        boolean reviewer() {
+            return leader || pi;
+        }
+
+        boolean responsibleFor(Project project, Report report) {
+            return project.isLeader(report.authorId()) ? pi : leader;
+        }
+    }
+
+    private ReviewScope reviewScope(Project project, Long actorId) {
         boolean member = members.isActiveMember(project.id(), actorId);
-        boolean reviewer = (project.isLeader(actorId) && member) || labScope.isPi(project.labId(), actorId);
-        if (!reviewer && !member) {
+        boolean leader = project.isLeader(actorId) && member;
+        // 负责人提交的周报不能自审，负责人无需再查 PI 身份。
+        return new ReviewScope(member, leader, !leader && labScope.isPi(project.labId(), actorId));
+    }
+
+    private ReviewScope assertCanReadProject(Project project, Long actorId) {
+        ReviewScope scope = reviewScope(project, actorId);
+        if (!scope.reviewer() && !scope.member()) {
             throw new BusinessException(ErrorCode.PROJECT_MEMBER_REQUIRED);
         }
-        return reviewer;
+        return scope;
     }
 
     private void assertAuthor(Report report, Long actorId) {

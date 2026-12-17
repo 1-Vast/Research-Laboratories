@@ -228,11 +228,13 @@ export async function downloadTaskAttachment(id: number, attachment: TaskAttachm
 
 // ---------------------------------------------------------------- 周报
 
+type ReportPage = PageResult<ReportInfo> & { archived: boolean; reviewableIds: number[] }
+
 export async function listReports(
   projectId: number,
   params: { authorId?: number; status?: ReportStatus; weekStart?: string; page: number; size: number },
-): Promise<PageResult<ReportInfo>> {
-  const { data } = await http.get<ApiResponse<PageResult<ReportInfo>>>(`/projects/${projectId}/reports`, {
+): Promise<ReportPage> {
+  const { data } = await http.get<ApiResponse<ReportPage>>(`/projects/${projectId}/reports`, {
     params,
   })
   return data.data

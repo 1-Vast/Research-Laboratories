@@ -54,9 +54,13 @@ public class ReportController {
         this.reportService = reportService;
     }
 
+    /** 保留分页字段，附带本页操作范围，周报用户无需额外读取项目详情。 */
+    public record ReportPageVo(List<ReportVo> items, long total, int page, int size,
+                               boolean archived, List<Long> reviewableIds) {}
+
     @GetMapping("/projects/{projectId}/reports")
     @PreAuthorize("hasAuthority('report:read')")
-    public ApiResponse<PageResult<ReportVo>> list(
+    public ApiResponse<ReportPageVo> list(
             @PathVariable Long projectId,
             @RequestParam(required = false) Long authorId,
             @RequestParam(required = false) ReportStatus status,
@@ -65,14 +69,18 @@ public class ReportController {
             @RequestParam(defaultValue = "1") @Min(value = 1, message = "page 从 1 开始") int page,
             @RequestParam(defaultValue = "20") @Min(value = 1, message = "size 至少为 1")
             @Max(value = 100, message = "size 最大为 100") int size) {
-        PageResult<Report> result = reportService.list(projectId, authorId, status, weekStart, page, size, sort,
+        ReportService.ReportPage reports = reportService.list(projectId, authorId, status, weekStart, page, size, sort,
                 CurrentUser.requireUserId());
+        PageResult<Report> result = reports.page();
         // 整页一次性取回关联任务，避免逐条查询造成 N+1；未关联的周报补空集合。
         Map<Long, List<Long>> taskIdsByReport = reportService.taskIdsOf(
                 result.items().stream().map(Report::id).toList());
-        return ApiResponse.ok(result.map(report -> ResearchWebMapper.toReportVo(report,
-                        taskIdsByReport.getOrDefault(report.id(), List.of()))),
-                TraceContext.currentTraceId());
+        List<ReportVo> items = result.items().stream().map(report -> ResearchWebMapper.toReportVo(report,
+                taskIdsByReport.getOrDefault(report.id(), List.of()))).toList();
+        List<Long> reviewableIds = CurrentUser.require().hasAuthority("report:review")
+                ? reports.reviewableIds() : List.of();
+        return ApiResponse.ok(new ReportPageVo(items, result.total(), result.page(), result.size(),
+                reports.archived(), reviewableIds), TraceContext.currentTraceId());
     }
 
     @PostMapping("/projects/{projectId}/reports")

@@ -173,6 +173,18 @@ class ReportApiTest extends ApiTestSupport {
 
         submitReport(member, memberReport);
         submitReport(leader, leaderReport);
+        mockMvc.perform(get(list).header("Authorization", "Bearer " + pi))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.archived").value(false))
+                .andExpect(jsonPath("$.data.reviewableIds.length()").value(1))
+                .andExpect(jsonPath("$.data.reviewableIds[0]").value(leaderReport));
+        mockMvc.perform(get(list).header("Authorization", "Bearer " + leader))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.reviewableIds.length()").value(1))
+                .andExpect(jsonPath("$.data.reviewableIds[0]").value(memberReport));
+        mockMvc.perform(get(list).header("Authorization", "Bearer " + member))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.reviewableIds").isEmpty());
         mockMvc.perform(get(list).param("authorId", Long.toString(userId(LEADER)))
                         .header("Authorization", "Bearer " + member))
                 .andExpect(status().isOk())
@@ -239,6 +251,11 @@ class ReportApiTest extends ApiTestSupport {
         mockMvc.perform(get(permissions).header("Authorization", "Bearer " + member))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.archived").value(true));
+        mockMvc.perform(get("/api/v1/projects/" + projectId + "/reports")
+                        .header("Authorization", "Bearer " + leader))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.archived").value(true))
+                .andExpect(jsonPath("$.data.reviewableIds").isEmpty());
 
         postJsonWithToken("/api/v1/projects/" + projectId + "/reports", reportBody("2026-12-07"), member)
                 .andExpect(status().isConflict());
