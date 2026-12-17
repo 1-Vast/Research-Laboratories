@@ -469,6 +469,20 @@ Compose 默认启用内网 Redis 7.4，仅保存临时数据，不向宿主机�
 
 停止后端后删除 `backend/data/` 目录，再次启动即按迁移脚本重建。
 
+### 9.7 期末交付脚本（任务书 4.4）
+
+按 9.2 或 9.5 运行时，后端会自动执行 [Flyway 迁移](backend/src/main/resources/db/migration)，请跳过本节。单独验收 SQL 时，准备一个全新的 PostgreSQL 空库 `labflow_demo`，使用有建表权限的账号，从仓库根目录执行以下命令。
+
+```sh
+psql -X -v ON_ERROR_STOP=1 --single-transaction -d labflow_demo -f sql/schema.sql -f sql/data.sql
+```
+
+[`schema.sql`](sql/schema.sql) 创建 24 张表及约束和索引，含 V11 的用户软删除字段。[`data.sql`](sql/data.sql) 写入 4 个角色、49 个权限、5 个演示账号、2 个实验室和 1 台演示工作站。两个脚本按顺序仅执行一次，任一语句失败时上述命令回滚整个事务。
+
+若需让后端连接这个手工初始化的演示库，设置 `SPRING_PROFILES_ACTIVE=prod`、`DB_URL=jdbc:postgresql://localhost:5432/labflow_demo`、`DB_USER` 和 `DB_PASSWORD`，按 9.4 配置密钥，并仅为本次后端进程设置 `SPRING_FLYWAY_ENABLED=false`。手工脚本不写 Flyway 版本历史，日常升级请使用由 Flyway 初始化的数据库。
+
+维护者变更迁移后，运行 `python scripts/export_sql.py` 重新生成交付文件，运行 `python scripts/export_sql.py --check` 核对是否一致。新增版本需在脚本中指定其建表或数据部分。
+
 ## 10. 演示账号
 
 旧版升级请重启后端。V9 为管理员、PI 和项目负责人的演示登录名去掉 `_demo` 后缀，保留用户 ID、密码、权限和业务关系。若同名账号已存在，唯一约束会阻止迁移。请先备份并由维护者处理重名，不要删除数据库或修改历史迁移。
