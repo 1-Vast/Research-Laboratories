@@ -1,6 +1,8 @@
 # AI 使用说明与核心 Prompt
 
-## 1. 使用的 AI 工具
+## 1. 第一阶段使用的 AI 工具
+
+后续使用 Codex 的指令和变更记录见第 8 节及以后。
 
 | 项 | 内容 |
 | --- | --- |
@@ -58,6 +60,40 @@ Service 检查 lab/project 成员关系、负责人和作者。列表先按作�
 权限每次请求从数据库加载（同一令牌即时生效）；最后一个管理员与内置角色保护；
 `RbacApiTest` 14 个用例。lab/project 成员关系校验随第二阶段业务接口落地。
 
+### P04 至 P06 的来源和核对范围
+
+以下摘自《科研实验室智能协同管理平台》第 39 节。项目书提供了模块模板。实际开发时是否逐字使用、追加了哪些追问、哪些改动由成员手工完成，仍需按原始会话及评审记录确认。下表中的提交用于定位代码，不能单凭提交者判断人工修改的内容。
+
+### P04 项目审批与归档
+
+```text
+按第 9、17、20 节实现项目 CRUD、成员管理、分页过滤与状态动作。以 DRAFT→PENDING→ACTIVE→CLOSING→ARCHIVED 为主路径，并实现退回；检查同实验室 PI、本人不可自审和版本冲突。将状态更新与 project_reviews 同事务写入，验证越权、非法状态、草稿删除、并发重复审批和回滚。
+```
+
+### P05 任务分派交付与验收
+
+```text
+按第 10、17、20 节实现任务 CRUD、受派人校验和 TODO→IN_PROGRESS→SUBMITTED→DONE。退回需理由，重新提交生成独立快照。项目进度由 DONE 除以非取消任务数计算。覆盖外项目成员分派、非本人提交、非法跳转、退回重提和验收后进度更新；提供完整联调请求。
+```
+
+### P06 周报与汇总
+
+```text
+按第 11、17、20 节实现 reports 和 report_tasks。实现作者草稿 CRUD、按周筛选、提交、审核、退回重提；限制任务同项目，项目负责人本人的周报由 PI 审核。验证数据库唯一约束、他人篡改、跨项目任务和重复提交，输出关联数据和权限判定说明。
+```
+
+### 核心代码对应关系
+
+Java 路径相对于 `backend/src/main/java/com/labflow/`，相应测试位于 `backend/src/test/java/com/labflow/`。
+
+| 模块 | 初期提交 | 相关代码 | 回归用例 |
+| --- | --- | --- | --- |
+| P02 注册与登录 | `c5a02dd` | `identity/application/AuthService.java`、`identity/application/AccessTokenAuthenticator.java` | `AuthApiTest` |
+| P03 RBAC | `7675319` | `identity/application/UserAdminService.java`、`identity/application/RoleAdminService.java` | `AdminApiTest`、`RbacApiTest` |
+| P04 项目 | `295bac1` | `research/application/ProjectService.java`、`research/interfaces/rest/ProjectController.java` | `ProjectApiTest` |
+| P05 任务 | `42f6b1a` | `research/application/TaskService.java`、`research/interfaces/rest/TaskController.java` | `TaskApiTest` |
+| P06 周报 | `d7f417f` | `research/application/ReportService.java`、`research/interfaces/rest/ReportController.java` | `ReportApiTest` |
+
 ## 4. AI 生成后的人工/自动修正记录
 
 | 问题 | 处理 |
@@ -106,12 +142,12 @@ Service 检查 lab/project 成员关系、负责人和作者。列表先按作�
 
 待人工确认：改密后是否应保留当前会话（当前实现为全部吊销并要求重新登录）。
 
-## 7. 待人工确认事项（学生须自行完成）
+## 7. 待人工确认事项
 
-1. README 分工表中的姓名、学号、贡献比例需按实际情况填写；
+1. 分工表中姓名和贡献比例已经确认，学号仅在本地课程提交版中填写；
 2. 逐文件理解代码，尤其是 `AccessTokenAuthenticator`、`AuthService.refresh`、`SecurityConfig` 三处安全关键逻辑；
 3. 在本机按 README 步骤从零跑一遍建库、启动、演示、测试；
-4. 自己动手完成第二、三阶段业务代码，避免答辩时无法解释提交内容；
+4. 核实各模块开发时的原始指令和人工改动，按实际记录注明对应文件、提交和验证结果；
 5. 若教师要求，补充截图（Swagger、覆盖率 HTML、演示界面）。
 
 ## 8. 资源流程与后续代码检查（2026-12-11）
@@ -155,3 +191,26 @@ Codex 修改了 `BookingService`、`BookingChanged`、`BookingSocket`、`Booking
 讨论在独立分支接入 Redis 并交给队友评审后，用户的原始指令为「可以，你继续开发」。
 
 Codex 接入 Jedis，修改 `ResourceService`、`LoginThrottle`、Nginx、Compose 和资源冒烟脚本，新增 `ResourcePageCache`、共享连接配置及相关测试。使用独立数据库验证了缓存命中、权限变化、事务提交与回滚、共享限流和断连恢复。人工修改和评审意见按实际 PR 记录补充。
+
+
+## 10. 期末验收修复（2026-12-17）
+
+本轮使用 Codex，收到的修复指令原文如下。
+
+```text
+可以，现在- [ ] 1. 修复用户删除与禁用功能重复的问题。
+- [ ] 2. 修复四个列表的分页重复及遗漏。
+- [ ] 3. 核对任务书要求的 schema.sql 和 data.sql，补充交付脚本或确认教师接受现有 Flyway 迁移。
+- [ ] 4. 修复资源页面权限依赖。
+- [ ] 5. 修复周报审批按钮权限判断。
+```
+
+| 提交 | Codex 参与的修改 | 复验 |
+| --- | --- | --- |
+| `836854e` | `UserAdminService.java`、`User.java`、V11 迁移和成员资格处理 | 禁用后能恢复，删除后重新启用返回 404，关联历史保留 |
+| `92ce022` | `StablePageRequest.java` 及项目、任务、资源仓储 | H2、PostgreSQL 四个列表各取 6 页，均为 60 个不同 ID |
+| `8e22648` | `scripts/export_sql.py`、`sql/schema.sql` 和 `sql/data.sql` | 两种空库对照 Flyway，另运行 PostgreSQL 主流程 |
+| `b9eb650` | `frontend/src/views/ResourcesView.vue` 和资源页测试 | 仅有资源读取权限可查看授权设备 |
+| `ccdd4d6` | `ReportService.java`、`ReportController.java` 和 `frontend/src/views/ReportsView.vue` | 真实浏览器按作者区分审批人，后端拒绝越权请求 |
+
+Codex 还协助核对 README、设计文档、演示脚本和[测试证据](testing.md)。成员实际修改和评审意见需按事实补充。

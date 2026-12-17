@@ -16,6 +16,110 @@ mvnw.cmd verify
 > 本机验证使用 JDK 17 + Maven 3.9.11；CI 使用 GitHub Actions（Ubuntu + Temurin 17），每次推送自动执行同一命令。
 > 测试使用 H2 内存库并执行**真实 Flyway 迁移脚本**，因此同时验证了 DDL 与种子数据的可用性。
 
+## 验收版本 ccdd4d6
+
+2026 年 12 月 17 日在 JDK 17 上运行 `clean verify`，共 391 项，失败、错误、跳过均为 0。JaCoCo 整体行覆盖率为 3739/3981（93.92%），11 个 Service 类为 1035/1086（95.30%）。可查阅[覆盖率截图](assets/jacoco-ccdd4d6.png)。
+
+| 独立验证 | 结果 | 证据 |
+| --- | --- | --- |
+| 真实 HTTP 与临时 H2 | 166 项通过 | `scripts/` 下 `e2e_smoke.py` 76 项、`resource_e2e_smoke.py` 28 项、`lab_e2e_smoke.py` 31 项、`artifact_e2e_smoke.py` 31 项。只在隔离数据和存储上运行 |
+| 手工建库 | PostgreSQL 和 H2 均通过 | 通过 JDBC 顺序执行 SQL，将表、约束、种子与 Flyway 对照，验证 ID 自增和唯一约束。手工创建的 PostgreSQL 库另通过 76 项主流程检查 |
+| 分页 | 每组 60 个不同 ID | H2 和 PostgreSQL 各测试我的任务、项目任务、资源、项目，固定数据后以 10 条为一页读取 6 页，与一次取全的结果比较 |
+| Chrome 模拟接口 | 15 项通过 | 前端生产构建，覆盖任务、资源、自审、归档、退回意见及审批按钮 |
+| Chrome 连接真实后端 | 定向联调通过 | 受限角色可读授权资源。项目负责人审批成员周报，PI 审批负责人周报。PI 直接审批成员周报返回 403 |
+
+浏览器回归需先启动前端，安装 Python Playwright 及 Chromium，然后在仓库根目录执行 `python -m unittest discover -s scripts -p "*browser_test.py" -v`。可通过 `LABFLOW_UI_URL` 指定前端地址，使用本机 Chrome 时设置 `PLAYWRIGHT_CHANNEL=chrome`。独立验证不计入后端 391 项。
+
+### 干净源码启动与重启
+
+使用 `git archive ccdd4d6` 导出源码，初始无构建目录、node_modules 或 H2 数据文件。Windows 本机已有 JDK 17、Node.js 24 和 Maven 依赖缓存。前端执行 `npm ci --prefer-offline`、`npm run dev`，后端执行 `mvnw.cmd -o spring-boot:run`。服务仅监听本机。
+
+| 从导出开始计时 | 检查结果 |
+| ---: | --- |
+| 12.1 秒 | Vite 就绪 |
+| 60.9 秒 | 后端健康检查通过 |
+| 62.7 秒 | Swagger UI 可访问，OpenAPI 返回 68 条路径、93 项操作 |
+| 67.2 秒 | Chrome 以 PI 登录并看到实验室 A 工作站 |
+| 68.2 秒 | 注册 201、重复注册 409、无权限 403、退出后旧凭证 401 |
+| 97.6 秒 | 后端重启后仍可登录新注册的账号，权限及退出验证再次通过 |
+
+本次按手动启动路线验证，未测试首次下载全部依赖的耗时。认证请求通过 Vite 代理发往真实后端。演示文档中的 PowerShell 代码块另做了静态语法检查。
+
+本地测试日志保留了 4 条临时 PostgreSQL 关闭后的定时清理连接错误，涉及 `ArtifactCleanup` 与 `TaskAttachmentCleanup`。这组日志在修复前也出现过，未触发断言失败，测试环境的任务关闭顺序仍需单独排查。
+
+<details>
+<summary>展开查看 11 个 Service 类的行覆盖率</summary>
+
+统计来源为 `backend/target/site/jacoco/jacoco.xml`。选取 `identity/application` 和 `research/application` 包下类名以 `Service` 结尾的类，按覆盖行数和总行数汇总。
+
+| 类 | 覆盖行 | 总行数 | 行覆盖率 |
+| --- | ---: | ---: | ---: |
+| `ArtifactService` | 136 | 150 | 90.67% |
+| `AuthService` | 96 | 101 | 95.05% |
+| `BookingService` | 69 | 72 | 95.83% |
+| `LabManagementService` | 71 | 76 | 93.42% |
+| `ProjectScopeService` | 21 | 22 | 95.45% |
+| `ProjectService` | 156 | 156 | 100.00% |
+| `ReportService` | 122 | 123 | 99.19% |
+| `ResourceService` | 58 | 61 | 95.08% |
+| `RoleAdminService` | 40 | 45 | 88.89% |
+| `TaskService` | 179 | 187 | 95.72% |
+| `UserAdminService` | 87 | 93 | 93.55% |
+| **合计** | **1035** | **1086** | **95.30%** |
+
+</details>
+
+<details>
+<summary>展开查看本次 Surefire 各测试类的用例数</summary>
+
+| 测试类 | 用例数 |
+| --- | ---: |
+| `AccessTokenAuthenticatorTest` | 5 |
+| `AdminApiTest` | 12 |
+| `ArtifactApiTest` | 3 |
+| `ArtifactStorageTest` | 7 |
+| `AuthApiTest` | 15 |
+| `AuthRefreshConcurrencyTest` | 2 |
+| `AuthServiceTest` | 8 |
+| `BookingApiTest` | 16 |
+| `BookingConcurrencyTest` | 3 |
+| `BookingSocketTest` | 4 |
+| `BookingWindowTest` | 8 |
+| `CompositeKeyTest` | 2 |
+| `JwtServiceTest` | 6 |
+| `LabManagementApiTest` | 4 |
+| `LabMembershipRevocationApiTest` | 2 |
+| `LocalArtifactStorageTest` | 3 |
+| `LoginThrottleTest` | 8 |
+| `MailDeliveryTest` | 7 |
+| `MailRecipientsTest` | 4 |
+| `PasswordChangeApiTest` | 8 |
+| `PasswordPolicyTest` | 6 |
+| `PostgresApiTest` | 10 |
+| `ProjectApiTest` | 16 |
+| `ProjectServiceTest` | 34 |
+| `ProjectTest` | 13 |
+| `RbacApiTest` | 14 |
+| `RedisConfigTest` | 3 |
+| `ReportApiTest` | 15 |
+| `ReportServiceTest` | 23 |
+| `ReportTest` | 11 |
+| `ResearchWebMapperTest` | 3 |
+| `ResearchWriteConcurrencyTest` | 5 |
+| `ResourceApiTest` | 7 |
+| `ResourceBookingTest` | 11 |
+| `ResourcePageCacheTest` | 7 |
+| `SecurityHardeningApiTest` | 10 |
+| `SmtpSenderTest` | 2 |
+| `SortSpecTest` | 5 |
+| `StablePaginationTest` | 1 |
+| `TaskApiTest` | 22 |
+| `TaskServiceTest` | 26 |
+| `TaskTest` | 12 |
+| `UserDomainTest` | 8 |
+
+</details>
+
 ## SMTP 邮件验证
 
 在 SMTP 分支使用 JDK 17 运行 `mvnw.cmd -B -ntp clean verify`，368 项通过，零跳过，行覆盖率 93.18%（3550/3810）。身份及科研模块 `application` 包的 `*Service` 类合计 93.93%（990/1054）。测试使用本机回环地址的 GreenMail，覆盖预约、任务、事务回滚、幂等、并发领取、旧事件、权限撤销和失败重试。另用 Mailpit 1.35.1 验证断连后重启应用再收件，详见 [SMTP 邮件通知](SMTP邮件通知.md)。
@@ -57,7 +161,7 @@ mvnw.cmd verify
 
 ![覆盖率摘要](assets/coverage-summary.png)
 
-## 3. 用例清单
+## 3. 第二阶段用例明细（历史记录）
 
 ### 3.1 认证接口 `AuthApiTest`（14）
 
@@ -249,19 +353,21 @@ cd backend && mvnw.cmd spring-boot:run -Dspring-boot.run.profiles=dev
 python scripts/e2e_smoke.py
 ```
 
-覆盖 19 组、72 项断言：五账号登录、实验室作用域、项目全生命周期（含负责人自批 403、PI 审批、结项归档）、任务全链路（含退回重提快照历史）、周报（周归一/同周唯一/提交后只读/列表回显关联任务）、越权负例、审批轨迹与审计。
+本次通过 76 项断言，覆盖五账号登录、实验室作用域、项目全生命周期（含负责人自批 403、PI 审批、结项归档）、任务全链路（含退回重提快照历史）、周报（周归一/同周唯一/提交后只读/列表回显关联任务）、越权负例、审批轨迹与审计。
 
 ```text
-通过 72 项，失败 0 项
+通过 76 项，失败 0 项
 ```
 
 首次执行有 4 项失败，均为脚本对状态机的假设错误而非代码缺陷：任务退回后是独立 `RETURNED` 态（不是回到 `IN_PROGRESS`）、退回后须重新 `start` 才能提交、详情接口返回 `{project, progress, members}` 聚合体、`TaskVo` 无 `latestSubmissionNo` 字段。修正后全通过——这正是加这层冒烟的价值：只靠 MockMvc 单测，这些接口形态差异不会被发现，直到前端拿到 `undefined`。
 
 ## 5. CI 证据
 
-- 工作流：`.github/workflows/ci.yml`，在 `push` / `pull_request` 时执行。
-- 后端：`./mvnw -B verify`（本地实测 258 用例，含临时 PostgreSQL 实例 + JaCoCo check），上传 Surefire 与 JaCoCo 报告为 artifact。
-- 前端：`npm ci && npm run build`。
+[PR #23 的首轮 CI](https://github.com/1-Vast/Research-Laboratories/actions/runs/50009394163) 在 `ccdd4d6` 上通过后端测试、前端构建和 Compose 启动冒烟。
+
+- [工作流](../.github/workflows/ci.yml) 在向 main 推送、提交或更新 PR 时运行，也可手动触发。包含后端测试与覆盖率、前端构建和 Compose 启动冒烟。
+- 后端使用 `./mvnw -B verify`，并上传 Surefire 与 JaCoCo 报告。前端运行 `npm ci` 和 `npm run build`。
+
 - 下表的运行记录对应**第一阶段**提交（当时 102 用例）。
 - 第二阶段的 258 用例已推送到六个链式 PR 分支，**GitHub Actions 逐分支复验通过**（见下表 2），与本地 `mvn verify` 结果一致。
 
@@ -287,10 +393,11 @@ python scripts/e2e_smoke.py
 
 文档同步提交 `ee8ea41` 的复验运行 [46114834523](https://github.com/1-Vast/Research-Laboratories/actions/runs/46114834523) 同样双 job 成功：后端 `运行测试并校验覆盖率`、`上传测试与覆盖率报告` 全部通过，前端 `安装依赖并构建` 通过。
 
-## 6. 尚未覆盖（如实说明）
+## 6. 验证范围与限制
 
-- PostgreSQL 集成测试覆盖单实例下的迁移、约束与主链路；**多线程并发审批/提交**等并发用例尚未编写（乐观锁逻辑已由"过期版本 409"用例覆盖，但不是真并发）；
-- 未做浏览器 E2E（Playwright 等），端到端验证通过真实 HTTP 脚本完成，**不覆盖前端渲染与交互**；
+- 已有并发测试覆盖预约审批和科研业务写入。测试入口包括 `BookingConcurrencyTest`、`ResearchWriteConcurrencyTest`。
+- 浏览器回归和真实后端定向联调独立执行。当前 CI 未执行完整浏览器业务流程。
+
 - 尚未验证持续高负载或多节点 Redis 故障切换。Redis 断连时，各后端实例分别限流，恢复后不会把本机记录合并到 Redis。
 - 访问日志只记录方法、路径、状态、耗时与用户名，不记录请求体、查询串和令牌。
 

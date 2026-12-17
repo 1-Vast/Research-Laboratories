@@ -1,23 +1,31 @@
 # LabFlow · 科研实验室智能协同管理平台
 
-面向高校科研实验室的前后端分离协同管理系统：科研项目立项与结项、任务分派与验收、周报汇报、资源预约、成果与知识管理，以及基于授权数据的 AI 辅助科研服务。
+面向高校科研实验室的前后端分离协同管理系统：科研项目立项与结项、任务分派与验收、周报汇报、资源预约、成果与附件管理。
 
 - 技术栈：**Vue 3 + TypeScript / Spring Boot 3.4 / Spring Security + JWT / PostgreSQL（本地 H2）**
 - 立项、结项、任务交付、周报、成果和资源预约均可在页面操作。预约申请、审批和取消支持 WebSocket 实时通知。扩展功能及验证方法见[附加分核对表](docs/任务书与附加分核对.md)。
 - 设计文档索引：[初步设计总览](docs/design/00-初步设计总览.md) · [架构设计](docs/design/01-架构设计.md) · [数据库设计](docs/design/02-数据库设计.md) · [权限设计](docs/design/03-权限设计.md) · [接口设计](docs/design/04-接口设计.md) · [实施计划](docs/design/05-实施计划.md)
-- 演示与验证：[演示脚本](docs/演示脚本.md)（8 分钟走完全链路，含越权负例与讲解要点） · [测试说明](docs/testing.md)
+- 演示与验证：[演示脚本](docs/演示脚本.md)（5 分钟核心演示、3 分钟问答，附加分演示最多 5 分钟） · [测试说明](docs/testing.md)
 - 进展记录：[log/](log/README.md)（按日期归档的开发日志与里程碑状态）
 
 [![CI](https://github.com/1-Vast/Research-Laboratories/actions/workflows/ci.yml/badge.svg)](https://github.com/1-Vast/Research-Laboratories/actions/workflows/ci.yml)
 
-![系统架构](docs/assets/architecture.png)
+```mermaid
+flowchart LR
+    Browser[浏览器 · Vue 3] <-->|HTTP 与 WebSocket| Proxy[Vite 或 Nginx]
+    Proxy <--> App[Spring Boot · 授权与业务服务]
+    App --> DB[(PostgreSQL 或本地 H2)]
+    App --> Cache[(Redis 缓存与限流)]
+    App --> Files[MinIO 或开发环境本地文件]
+    App --> Mail[SMTP 与 Mailpit]
+```
 
 ---
 
 ## 1. 项目简介
 
 **题目**：科研实验室智能协同管理平台（LabFlow）
-**一句话描述**：面向高校科研实验室，提供科研项目管理、团队任务协作、科研资源调度、研究进度跟踪、成果与知识管理及 AI 辅助科研服务，实现实验室科研活动的数字化、协同化与智能化管理。
+**一句话描述**：面向高校科研实验室，提供科研项目管理、团队任务协作、科研资源调度、研究进度跟踪、成果审核与附件管理。知识库与 AI 周报仍在规划中。
 
 **解决什么问题**
 
@@ -26,31 +34,29 @@
 | 项目推进分散在聊天记录、个人文档、表格中 | 项目立项/审批/结项、成员与进度 |
 | 任务交付标准不一致、缺少验收轨迹 | 任务分派、提交快照、退回理由、验收记录 |
 | GPU/工作站靠口头预约，时段重叠 | 资源登记、预约审批、半开区间冲突约束 |
-| 论文笔记与实验结论无法检索复用 | 项目知识条目、成果附件与权限检索 |
-| 人工汇总多人进展耗时 | 基于授权数据的 AI 周报草稿（人工确认后提交） |
+| 项目成果和附件难追溯 | 成果审核、私有附件与按权限下载 |
+| 多人进展分散 | 按周提交与审核周报，关联项目任务 |
 | 跨项目共享账号导致数据越界 | 角色权限 + 实验室/项目作用域 + 数据归属校验 |
 
 **目标用户**：高校科研实验室的系统管理员、实验室负责人（PI）、科研项目负责人、科研人员。
 
 ## 2. 团队与分工表
 
-> ⚠️ 姓名、学号、贡献比例**必须由本人按真实情况填写**，分工需与 Git 提交记录一致。
+本组共两人，贡献比例各为 50%，合计 100%。为保护个人信息，学号仅填写在本地课程提交版中。下表列出各自主要负责的模块，交叉参与的工作可按提交和评审记录核对。
 
-| 姓名 | 学号 | 负责模块 | 主要文件/目录 | 贡献比例 |
+| 姓名 | 学号 | 负责模块 | 主要文件或目录 | 贡献比例 |
 | --- | --- | --- | --- | --- |
-| 待填写 | 待填写 | 身份与授权（认证、RBAC）、工程规范、CI | `backend/src/main/java/com/labflow/identity/**`、`backend/src/main/resources/db/migration/V1__schema.sql`、`V2__seed_data.sql`、`.github/workflows/ci.yml` | 待填写 |
-| 待填写 | 待填写 | 科研业务模块（项目/任务/周报）、前端业务页、端到端验证、文档校准 | `backend/src/main/java/com/labflow/research/**`、`backend/src/main/resources/db/migration/V3__research_core.sql`、`frontend/src/views/{Projects,ProjectDetail,Tasks,Reports}View.vue`、`frontend/src/api/research.ts`、`scripts/e2e_smoke.py`、`docs/**` | 待填写 |
+| 郑淼（1-Vast） | 线下填写 | 身份认证、RBAC、审计、CI、实验室管理、成果附件与部署，参与资源预约前端及并发修复 | `backend/src/main/java/com/labflow/identity/`、`shared/`、`research/application/ArtifactService.java`、`frontend/src/views/`、`.github/workflows/ci.yml`、`compose.yaml` | 50% |
+| 郑如意（renyz1121） | 线下填写 | 项目、任务、周报及对应页面，资源预约后端、WebSocket、Redis、SMTP、分页与用户删除修复、SQL 交付及测试 | `backend/src/main/java/com/labflow/research/`、`identity/application/UserAdminService.java`、`backend/src/test/java/com/labflow/`、`frontend/src/views/`、`scripts/`、`sql/` | 50% |
 
-> 若为 1 人组，请改为单人 100% 并注明；2 人组需保证每人都有后端业务代码与测试代码的提交。
->
-> 当前提交分布（`git log --format='%ae' | sort | uniq -c`）：`13757415854@163.com` 30 次、`1978543960@qq.com` 9 次。**请按实际写比例**，不要为了好看凑成 50/50——评审会对着 `git shortlog -sn` 看。
+两位成员均有后端和测试提交。可用 `git log --no-merges --format="%h %an %s" -- backend/src/main backend/src/test` 核对。早期提交使用过不同的作者名，提交次数不直接代表贡献比例。
 
 ## 3. 技术栈与实际版本
 
 | 层次 | 技术 | 版本 |
 | --- | --- | --- |
-| 前端 | Vue | 3.5.13 |
-|  | TypeScript / Vite / Vue Router / Axios | 5.7 / 6.4 / 4.5 / 1.7 |
+| 前端 | Vue | 3.5.46 |
+|  | TypeScript / Vite / Vue Router / Axios | 5.7.3 / 6.4.6 / 4.6.5 / 1.21.1 |
 | 后端 | JDK | 17（LTS） |
 |  | Spring Boot / Spring Security | 3.4.13 / 6.4 |
 |  | Spring Data JPA（Hibernate 6） | 3.4 |
@@ -61,14 +67,14 @@
 | 迁移 | Flyway | 10.x |
 | 测试 | JUnit 5 / Mockito / MockMvc / AssertJ / JaCoCo | 5.11 / 5.x / 6.x / 3.x / 0.8.12 |
 
-> 版本以 `backend/pom.xml`、`frontend/package.json` 与构建日志为准。
+> 版本以 `backend/pom.xml`、`frontend/package-lock.json` 与构建日志为准。
 
 ## 4. 系统架构
 
-- 架构图见文首图片，或 [`docs/design/01-架构设计.md`](docs/design/01-架构设计.md)。
+- 架构图见文首，或 [`docs/design/01-架构设计.md`](docs/design/01-架构设计.md)。
 - 后端为 **DDD 模块化单体**：`interfaces → application → domain`，`infrastructure` 实现领域端口；领域层不依赖 Spring MVC / JPA。
 - 技术形态：`浏览器 → Vue 3 → (HTTP /api/v1) → Spring Boot（Security → Interfaces → Application → Domain → Infrastructure）→ PostgreSQL / H2`。
-- 前端只负责交互，权限判断全部在后端。
+- 前端根据权限和业务状态显示操作，后端对每次请求独立鉴权。Compose 另启用 Redis、MinIO、Mailpit，预约通知通过 WebSocket 推送。
 
 ### 4.1 后端包结构
 
@@ -135,19 +141,23 @@ sequenceDiagram
 | `project:read` | | ● | ● | ● |
 | `project:approve` / `project:close-review` | | ● | | |
 | `project:close-request` / `project:member:manage` | | | ● | |
-| `task:create` / `task:update` / `task:delete` / `task:review` | | | ● | |
+| `task:create` / `task:update` / `task:delete` | | | ● | |
+| `task:review` | | ● | ● | |
 | `task:read` | | ● | ● | ● |
 | `task:start` / `task:submit` | | | ● | ● |
 | `report:create` / `report:update` / `report:delete` / `report:submit` | | | ● | ● |
 | `report:read` | | ● | ● | ● |
 | `report:review` | | ● | ● | |
 | `resource:manage` / `booking:review` | | ● | | |
-| `artifact:*` / `knowledge:*` | | 审核 | ● | ● |
+| `resource:read` / `booking:read` / `artifact:read` | | ● | ● | ● |
+| `booking:create` / `booking:cancel` | | | ● | ● |
+| `artifact:review` | | ● | ● | |
+| `artifact:create` / `artifact:update` / `artifact:delete` / `artifact:submit` | | | ● | ● |
 | `audit:read` | ● | ● | | |
 
-权限码共 **49 条**，全部入库（`permissions` 表），可在后台动态授予/撤销，不写死在代码里。其中 **26 条已被接口用 `@PreAuthorize` 强制校验**（其余为第二/三阶段预留，如 `artifact:*`、`booking:*`、`notification:*`、`ai:report:generate`）。
+种子数据包含 **49 个权限码**。控制器的 `@PreAuthorize` 直接检查其中 **41 个**。其余 8 个预留给知识库、通知中心和 AI 周报。管理员可以调整授权，涉及具体记录的操作还要通过业务范围校验。
 
-> **平台管理员不自动拥有科研数据权限**：`SYS_ADMIN` 只有 `user:manage`、`role:manage`、`lab:create`、`lab:appoint`、`audit:read`，没有 `project:read` / `task:read` / `report:read`。这是有意的——管账号的人不应该顺便能读科研正文。需要时由管理员把对应权限授予具体角色，走的是动态授权链路。
+平台管理员默认可管理用户、角色、创建实验室、任命 PI 和查审计记录，另有两个预留通知权限。默认无权读取项目、任务或周报正文。
 
 ### 5.3 权限校验在代码中的位置
 
@@ -162,7 +172,8 @@ sequenceDiagram
 
 - ER 图（Mermaid）与完整表字典：[`docs/design/02-数据库设计.md`](docs/design/02-数据库设计.md)
 - 迁移脚本：`V1__schema.sql`（身份与授权 10 张表）、`V2__seed_data.sql`（种子数据）、`V3__research_core.sql`（科研业务 7 张表）、`V4__resource_booking.sql`（资源与预约 2 张表 + 权限补齐）、`V5__task_pi_review_and_project_member_types.sql`（任务审批和成员标记校正）、`V7__research_artifacts.sql`（成果与附件）、`V8__task_submission_attachments.sql`（任务交付附件）、`V9__short_demo_usernames.sql`（演示账号更名），Flyway 按版本号顺序执行
-- `V10__mail_outbox.sql` 增加邮件队列表，共 **24 张表**，课程要求 ≥8。
+- `V10__mail_outbox.sql` 增加邮件队列表，共 **24 张表**。
+- `V11__user_soft_delete.sql` 增加 `users.deleted_at`。禁用后可以启用。删除会保留用户名和历史记录，撤销会话、角色与成员资格，普通查询和启用该用户返回 404。历史禁用状态不自动转换。
 
 **身份与授权（10 张）**
 
@@ -226,7 +237,7 @@ sequenceDiagram
 | 访客 | 注册（用户名唯一、密码强度后端校验、默认 `RESEARCHER`）、登录 |
 | 所有登录用户 | 查看当前用户与权限、退出登录（服务端吊销）、刷新令牌轮换、**自助改密（吊销全部会话）** |
 | 系统管理员 | 用户分页/搜索/排序、创建、编辑、启用/禁用、分配角色、逻辑删除；角色增删改查、分配权限；权限目录查询；审计日志查询 |
-| 审计查看者（`audit:read`） | 管理员看全部脱敏记录；PI 仅看到与本人相关的记录 |
+| 审计查看者（`audit:read`） | 同时具有 `user:manage` 可查看全部脱敏记录，其他审计查看者只见与本人相关的记录 |
 | 安全防护 | 登录失败限流（5 次 / 10 分钟 → 429）、Cookie 接口来源校验、越权与登录失败独立落库审计、数据库控制台仅 dev 放行 |
 
 **科研业务（第二阶段）**
@@ -248,7 +259,7 @@ sequenceDiagram
 | 实时通知 | 实验室 PI 在线接收新申请和取消提醒，申请人在线接收审批结果。操作人的多个窗口及同实验室其他有审批权限的 PI 自动刷新预约列表，审批遇到 409 时也会重新查询。 |
 | 并发一致性 | 审批与取消都先锁资源行再判定区间，同一资源的并发审批串行化；两个真实线程并发批准重叠时段只有一个成功（`BookingConcurrencyTest`） |
 
-**三条状态机（领域层强制，非法迁移一律 409 `INVALID_STATE_TRANSITION`）**
+**四条状态机（领域层强制，非法迁移一律 409 `INVALID_STATE_TRANSITION`）**
 
 ```text
 项目  DRAFT ──submit──> PENDING ──approve──> ACTIVE ──close-request──> CLOSING ──close-approve──> ARCHIVED
@@ -262,8 +273,8 @@ sequenceDiagram
         └──cancel──> CANCELED（取消不计入进度）
 
 周报  DRAFT ──submit──> SUBMITTED ──approve──> APPROVED
-         ↑                   │
-         └──update───────────┘（退回后回到 DRAFT，可改再提；提交后正文只读）
+                       ↑           │
+                       └─submit── RETURNED（退回后可修改并重新提交）
 
 预约  PENDING ──approve──> APPROVED ──cancel──> CANCELED
         │                      │
@@ -273,7 +284,7 @@ sequenceDiagram
 ### 7.2 已知未完成（如实列出）
 
 - 知识库、AI 周报草稿尚未实现。实时通知目前只覆盖资源预约，支持单后端实例，重连后重新查询当前列表，离线期间的弹窗不补发。
-- 前端已接入实验室管理、成果与附件；尚未将浏览器操作固化为自动化测试；
+- 浏览器自动化覆盖任务、资源和周报共 15 项，使用模拟接口。完整真实服务浏览器流程仍需单独联调。
 - Redis 故障期间，登录失败次数由各后端实例单独记录，恢复后以 Redis 计数为准。故障期间的本地计数不会回填。
 - 业务状态迁移用乐观锁（`version` 字段），高并发下的重试策略未实现，冲突直接返回 409 由前端提示刷新；资源预约的时段冲突除此之外还加了资源行悲观锁；
 - 审计覆盖身份、授权、科研业务、实验室、成果与资源预约主要操作；知识类操作尚未实现。
@@ -286,7 +297,7 @@ sequenceDiagram
 - OpenAPI JSON：`http://localhost:8080/v3/api-docs`
 - 接口清单与错误码：[`docs/design/04-接口设计.md`](docs/design/04-接口设计.md)
 
-主要接口（共 **67 个**，完整字段见 Swagger）：
+控制器共定义 68 个不同的 REST 路径，按请求方法和路径组合计 93 项。下表列出常用接口。完整清单见[接口设计](docs/design/04-接口设计.md)，请求和返回字段见 Swagger。
 
 **认证与自助（6）**
 
@@ -299,7 +310,7 @@ sequenceDiagram
 | GET | `/api/v1/me` | 已认证 |
 | PUT | `/api/v1/me/password` | 已认证（改密后全部会话失效） |
 
-**用户与角色（15）**
+**用户与角色**
 
 | 方法 | 路径 | 权限 |
 | --- | --- | --- |
@@ -313,13 +324,13 @@ sequenceDiagram
 | GET | `/api/v1/admin/permissions` | `role:manage` |
 | GET | `/api/v1/admin/audit-events`（`action`、`actorId`、`page`、`size`） | `audit:read` |
 
-**实验室（1）**
+**我的实验室**
 
 | 方法 | 路径 | 权限 |
 | --- | --- | --- |
 | GET | `/api/v1/labs` | `lab:read`（只返回本人所属实验室） |
 
-**项目（17）**
+**项目**
 
 | 方法 | 路径 | 权限 |
 | --- | --- | --- |
@@ -373,6 +384,8 @@ sequenceDiagram
 | POST | `/api/v1/bookings/{id}/review` | `booking:review`（PI，且不能自审） |
 | POST | `/api/v1/bookings/{id}/cancel` | `booking:cancel`（仅申请人本人） |
 
+项目、项目任务、我的任务和资源列表按指定字段排序，同值时按同方向的唯一 ID 排序。周报列表另返回 `archived` 和当前页可审批的 `reviewableIds`。项目负责人审核成员周报，实验室 PI 审核负责人周报，禁止自审。
+
 预约列表默认按 `startAt` 升序排列。主排序字段相同时，按相同方向的 `id` 排序，确保翻页顺序稳定。
 时间筛选返回与 `[from, to)` 相交的预约，两端均可省略。若同时传入两端，`from` 必须早于 `to`，否则返回 HTTP 400（`VALIDATION_FAILED`）。
 
@@ -387,7 +400,9 @@ sequenceDiagram
 
 > 权限码只解决"能不能做"，"在哪个范围内做"由应用服务判定：项目类接口按 `project_members` 校验成员关系，审批类接口按 `lab_members` 校验 PI 关系，任务/周报类接口先按 `taskId`/`reportId` 反查所属项目再校验，**避免只改 URL 里的 id 就能读到别人的数据**。
 
-## 9. 本地运行（15 分钟内可完成）
+## 9. 本地运行
+
+在 Windows 上从 `ccdd4d6` 的干净源码和空数据目录启动，约 67 秒后可用 Chrome 登录并查看资源。本次使用已缓存的 Maven 依赖、JDK 17 和 Node.js 24，前端执行 `npm ci --prefer-offline`。首次联网下载依赖所需时间取决于网络。
 
 **Windows 快速启动**  安装下表中的 JDK 与 Node.js 后，双击根目录的 [start-labflow.cmd](start-labflow.cmd)。首次运行会安装前端依赖，后端就绪后自动打开 [登录页](http://localhost:5173)。保留两个窗口，用完后分别按 `Ctrl+C`。若 8080 或 5173 已被占用，先停止旧服务。
 
@@ -424,7 +439,7 @@ mvnw.cmd spring-boot:run
 
 ```bash
 cd frontend
-npm install
+npm ci
 npm run dev
 ```
 
@@ -505,31 +520,29 @@ psql -X -v ON_ERROR_STOP=1 --single-transaction -d labflow_demo -f sql/schema.sq
 
 ```bash
 cd backend
-mvnw.cmd test        # macOS/Linux: ./mvnw test
-mvnw.cmd verify      # 生成 JaCoCo 覆盖率报告：target/site/jacoco/index.html
+./mvnw clean verify  # Windows PowerShell 使用 .\mvnw.cmd clean verify
 ```
 
-端到端冒烟（真实 HTTP + 真实数据库，需先起 dev 服务）：
+端到端冒烟会写入数据。请先用临时开发数据库启动后端，参见[隔离运行方法](docs/testing.md#资源预约真实-http-冒烟)。
 
 ```bash
-cd backend && mvnw.cmd spring-boot:run -Dspring-boot.run.profiles=dev   # 终端 1
-python scripts/e2e_smoke.py                                             # 终端 2
+python scripts/e2e_smoke.py  # 在仓库根目录的另一个终端运行
 ```
 
-### 11.2 结果（实测）
+### 11.2 验收结果
 
-- 常规测试涵盖 MockMvc 接口、领域与服务逻辑、WebSocket 连接、PostgreSQL 集成与并发场景。
-- **真实 PostgreSQL 16 集成测试**：测试启动临时实例，执行与生产完全相同的 Flyway 脚本，验证建表、唯一约束、会话吊销、动态权限与审计
-- CI 要求整体行覆盖率达到 85%。各功能分支的测试数量、行覆盖率及复验命令见[测试说明](docs/testing.md)。不同分支包含相同的基础用例，请以待验收提交的 JaCoCo 报告为准。
-- **端到端冒烟 76 项断言全通过**：五账号真实登录、项目/任务/周报三条工作流走完、交付快照不覆盖历史、周报列表回显关联任务、审批轨迹 2 条、审计动作齐全
-- 覆盖必测场景：注册重名、弱密码、登录成功/失败（统一提示）、**退出后旧令牌 401**、无权限 403、账号禁用、刷新令牌重放、**动态权限生效**、最后一个管理员保护、内置角色/被引用角色删除、**登录限流 429**、**来源校验**、**越权与失败登录审计留痕**、排序与分页边界；**业务侧**：草稿态建任务、过期版本 409、非成员读详情 403、负责人自批 403、非受派人开始任务 403、退回后重提快照历史、同周重复周报 409、提交后正文只读、存在未完成任务不允许结项
-- CI：GitHub Actions 每次推送执行 `mvnw verify` + 前端构建，[最近一次运行](https://github.com/1-Vast/Research-Laboratories/actions/workflows/ci.yml) 成功
+本地实测代码版本为 `ccdd4d6`，JDK 17。后端 **391 项全部通过**，含 10 项 PostgreSQL 集成测试，零跳过。覆盖注册重名、登录成功与失败、退出后旧凭证 401、无权限 403、跨项目数据隔离、非法状态跳转和并发写入。前端生产构建通过。独立运行的 166 项 HTTP 检查和 15 项模拟接口浏览器测试均通过。
 
-以下图片是历史覆盖率截图；最新报告请运行 `mvnw.cmd verify` 后打开 `backend/target/site/jacoco/index.html`。
+| JaCoCo 行覆盖率 | 已覆盖行 | 总行数 | 比例 |
+| --- | ---: | ---: | ---: |
+| 全部计入统计的类 | 3739 | 3981 | **93.92%** |
+| 两个 application 包中 11 个 Service 类 | 1035 | 1086 | **95.30%** |
 
-![历史覆盖率摘要](docs/assets/coverage-summary.png)
+下图为本次 JaCoCo 报告首页。行覆盖率按 Lines 和对应的 Missed 计算。复现后可打开 `backend/target/site/jacoco/index.html`。
 
-详细用例清单见 [`docs/testing.md`](docs/testing.md)。
+![ccdd4d6 的 JaCoCo 报告首页](docs/assets/jacoco-ccdd4d6.png)
+
+[测试清单、复验方法及日志说明](docs/testing.md) · [GitHub Actions 运行记录](https://github.com/1-Vast/Research-Laboratories/actions/workflows/ci.yml)
 
 ## 12. 附加分申请（如实说明）
 
@@ -539,7 +552,7 @@ python scripts/e2e_smoke.py                                             # 终端
 | --- | --- | --- |
 | 架构升级（DDD）+2 | **已具备** | 两个业务模块均按 `interfaces → application → domain ← infrastructure` 分层；领域层零 Spring 依赖（`Project`/`Task`/`Report` 为纯 POJO，可脱离容器单测）；跨模块只读访问通过端口（`LabScopeRepository`、`UserDirectory`）而非直接依赖对方实体 |
 | 安全增强 +1 | **已实现，申请** | ① 刷新令牌一次性轮换 + 重放检测吊销；② 登录失败限流 5 次/10 分钟 → 429；③ Cookie 接口来源校验；④ 退出登录服务端吊销会话，旧令牌立即 401；⑤ JWT 不携带权限，每次请求重载，改权限即时生效；⑥ **三层授权**（角色能力 + 实验室作用域 + 项目成员归属），任务/周报接口按 id 反查归属，防水平越权；⑦ 自审拦截（负责人不能批自己的项目、不能验收自己提交的任务、不能审核自己的周报）；⑧ 审计脱敏且按作用域收敛（PI 只看与自己相关的记录） |
-| 自动化测试进阶 +1 | **部分申请** | CI 运行后端测试、前端构建和 Compose 启动冒烟。另有 76 项 HTTP 端到端断言，浏览器全流程测试尚未接入 CI。 |
+| 自动化测试进阶 +1 | **部分申请** | CI 运行后端测试、前端构建和 Compose 启动冒烟。另有 166 项 HTTP 检查和 15 项模拟接口浏览器回归，浏览器全流程测试尚未接入 CI。 |
 | WebSocket 实时通知（最多 +2） | 已实现预约通知 | `BookingSocket` 与 `frontend/src/stores/bookingEvents.ts`。验证申请、审批、取消和多 PI 同步，见[演示步骤](docs/演示脚本.md#预约实时通知)。 |
 | 外部系统（MinIO/SMTP）+0.5～1.5 | 已实现，待评定 | MinIO 私有附件与授权下载、SMTP 预约和任务提醒、持久化重试、Mailpit 本地收件 |
 | AI 集成 +1 | 未开始 | 第三阶段：后端适配器 + 授权数据 + 来源校验 |
@@ -563,17 +576,16 @@ python scripts/e2e_smoke.py                                             # 终端
 | springdoc-openapi | 2.8.13 | 接口文档 | Apache-2.0 |
 | H2 Database | 2.x | 本地开发数据库 | MPL-2.0 / EPL-1.0 |
 | PostgreSQL JDBC | 42.x | 生产数据库驱动 | BSD-2-Clause |
-| Vue / Vue Router / Vite / Axios | 见 package.json | 前端框架与构建 | MIT |
+| Vue / Vue Router / Vite / Axios | 见 package-lock.json | 前端框架与构建 | MIT |
 | JUnit 5 / Mockito / AssertJ / JaCoCo | 见 pom.xml | 测试与覆盖率 | EPL-2.0 / MIT / Apache-2.0 |
 
 参考设计（未复制代码）：项目书第 13–18 节的 DDD 分层与表结构设计。
 
 ## 14. AI 使用说明与核心 Prompt
 
-- 工具：DeepSeek Harness 编码 Agent（模型 `deepseek-flash`），用于设计文档、后端认证与 RBAC、科研业务三条工作流、前端页面、测试与端到端脚本生成。
-- 完整记录（含任务级提示词原文、项目书 §39 模块提示词、生成后的修正记录、待人工确认事项）：[`docs/prompts.md`](docs/prompts.md)
-- 关键约束（写入提示词）：权限必须后端校验、密码 BCrypt、退出服务端失效、权限动态生效、不得提交密钥、只使用虚构数据；业务侧额外要求——状态机非法迁移必须 409 而非静默成功、交付快照不得覆盖历史、按 id 访问必须先反查归属再校验成员关系。
-- **学生需自行完成**：逐文件理解代码、按实际填写分工表、在干净环境按 README 复现一次、完成第三阶段业务代码，以便答辩时解释自己提交的内容。
+- DeepSeek Harness（`deepseek-flash`）参与早期设计、认证、RBAC、科研流程、前端和测试。Codex 参与资源预约、实验室、附件、通知、缓存、邮件、验收修复、自动化验证及文档整理。
+- [AI 使用记录](docs/prompts.md)列出了已保留的指令、对应文件和验证结果。项目书第 39 节的模块模板单独标记。项目、任务和周报初次开发时实际输入的完整指令、两位成员的手工修改仍待对照原始记录。
+- 每位成员需核对负责模块的权限、事务和测试结果，并能解释自己提交的代码。
 
 ---
 
