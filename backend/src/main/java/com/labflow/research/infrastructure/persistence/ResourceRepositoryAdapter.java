@@ -6,7 +6,6 @@ import com.labflow.shared.api.PageResult;
 import com.labflow.shared.api.SortSpec;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
-import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -61,8 +60,7 @@ public class ResourceRepositoryAdapter implements ResourceRepository {
         String pattern = keyword == null || keyword.isBlank()
                 ? null
                 : "%" + keyword.trim().toLowerCase(Locale.ROOT) + "%";
-        Sort.Direction direction = sort.ascending() ? Sort.Direction.ASC : Sort.Direction.DESC;
-        PageRequest pageRequest = PageRequest.of(page - 1, size, Sort.by(direction, sort.field()));
+        PageRequest pageRequest = StablePageRequest.of(page, size, sort);
         Page<LabResourceJpaEntity> result = resources.searchScoped(scope, labId, enabled, pattern, pageRequest);
         return PageResult.of(result.getContent().stream().map(ResourceMapper::toDomain).toList(),
                 result.getTotalElements(), page, size);
