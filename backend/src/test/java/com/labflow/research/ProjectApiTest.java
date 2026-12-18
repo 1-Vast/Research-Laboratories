@@ -4,12 +4,15 @@ import com.jayway.jsonpath.JsonPath;
 import com.labflow.support.ApiTestSupport;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MvcResult;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -63,6 +66,84 @@ class ProjectApiTest extends ApiTestSupport {
                 .andReturn();
         Number id = JsonPath.read(result.getResponse().getContentAsString(), "$.data.id");
         return id.longValue();
+    }
+
+    @Test
+    @DisplayName("拒绝删除草稿项目负责人，保留原会话、成员关系和项目操作权限")
+    void deletingDraftLeaderIsRejectedWithoutLosingAccess() throws Exception {
+        String admin = loginAsAdmin();
+        String username = uniqueUsername("draftlead");
+        long lab = labId("LAB-A");
+        long leader = createLeader(admin, username, lab);
+        String token = login(username, DEMO_PASSWORD);
+        long project = createProject(token, lab, "待提交草稿");
+
+        mockMvc.perform(delete("/api/v1/admin/users/" + leader).header("Authorization", "Bearer " + admin))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("CONFLICT"))
+                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("交接")));
+
+        getWithToken("/api/v1/me", token).andExpect(status().isOk());
+        assertThat(jdbc.queryForObject("select count(*) from audit_events where action = 'user.delete' and target_id = ?",
+                Integer.class, Long.toString(leader))).isZero();
+        assertThat(jdbc.queryForObject("select active from lab_members where user_id = ? and lab_id = ?",
+                Boolean.class, leader, lab)).isTrue();
+        assertThat(jdbc.queryForObject("select active from project_members where user_id = ? and project_id = ?",
+                Boolean.class, leader, project)).isTrue();
+        postJsonWithToken("/api/v1/projects/" + project + "/submit", Map.of("version", 0),
+                login(username, DEMO_PASSWORD)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("PENDING"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"PENDING", "REJECTED", "ACTIVE", "CLOSING", "ARCHIVED"})
+    @DisplayName("仅负责已归档项目的用户可以删除，历史负责人 ID 仍保留")
+    void projectOwnershipBlocksDeletionUntilArchived(String state) throws Exception {
+        String admin = loginAsAdmin();
+        String username = uniqueUsername("lead");
+        long lab = labId("LAB-A");
+        long leader = createLeader(admin, username, lab);
+        long project = createProject(login(username, DEMO_PASSWORD), lab, "负责人删除边界");
+        jdbc.update("update projects set status = ? where id = ?", state, project);
+
+        mockMvc.perform(delete("/api/v1/admin/users/" + leader).header("Authorization", "Bearer " + admin))
+                .andExpect("ARCHIVED".equals(state) ? status().isNoContent() : status().isConflict());
+        assertThat(jdbc.queryForObject("select leader_id from projects where id = ?", Long.class, project))
+                .isEqualTo(leader);
+    }
+
+    private long createLeader(String admin, String username, long lab) throws Exception {
+        postJsonWithToken("/api/v1/admin/users", Map.of("username", username, "password", DEMO_PASSWORD,
+                "roles", List.of("PROJECT_LEADER")), admin).andExpect(status().isCreated());
+        long id = userId(username);
+        mockMvc.perform(put("/api/v1/labs/" + lab + "/members/" + id)
+                        .header("Authorization", "Bearer " + login(PI, DEMO_PASSWORD)))
+                .andExpect(status().isOk());
+        return id;
+    }
+
+    @Test
+    @DisplayName("删除账号结束成员资格，同时保留实验室和项目的关联历史")
+    void deletingUserRetiresMembershipsWithoutDeletingHistory() throws Exception {
+        long user = registerUser(uniqueUsername("retired"));
+        long lab = labId("LAB-A");
+        long project = createProject(login(LEADER, DEMO_PASSWORD), lab, "成员历史");
+        jdbc.update("""
+                insert into lab_members(lab_id, user_id, member_type, joined_at)
+                values (?, ?, 'MEMBER', current_timestamp)
+                """, lab, user);
+        jdbc.update("""
+                insert into project_members(project_id, user_id, member_type, joined_at)
+                values (?, ?, 'MEMBER', current_timestamp)
+                """, project, user);
+
+        mockMvc.perform(delete("/api/v1/admin/users/" + user)
+                        .header("Authorization", "Bearer " + loginAsAdmin()))
+                .andExpect(status().isNoContent());
+        assertThat(jdbc.queryForObject("select active from lab_members where user_id = ? and lab_id = ?",
+                Boolean.class, user, lab)).isFalse();
+        assertThat(jdbc.queryForObject("select active from project_members where user_id = ? and project_id = ?",
+                Boolean.class, user, project)).isFalse();
     }
 
     @Test

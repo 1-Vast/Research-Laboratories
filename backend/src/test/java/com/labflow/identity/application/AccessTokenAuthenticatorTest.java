@@ -127,6 +127,6 @@ class AccessTokenAuthenticatorTest {
         Permission permission = new Permission(1L, "task:read", "查看任务");
         Role role = Role.restore(4L, "RESEARCHER", "科研人员", "默认角色", true, NOW, NOW, Set.of(permission));
         return User.restore(id, "alice", "hash", "alice@labflow.test", "Alice", enabled, authVersion, NOW, NOW,
-                Set.of(role));
+                null, Set.of(role));
     }
 }

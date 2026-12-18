@@ -76,12 +76,14 @@ async function submitCreate() {
 }
 
 async function removeUser(user: UserInfo) {
-  if (!window.confirm(`确认删除用户「${user.username}」？删除为逻辑删除，历史数据保留。`)) {
+  if (!window.confirm(`确认删除用户「${user.username}」？删除后无法重新启用，历史记录和用户名将保留。若需暂时停用，请选择禁用。`)) {
     return
   }
   error.value = ''
   try {
     await deleteUser(user.id)
+    if (editingId.value === user.id) editingId.value = null
+    if (users.value.length === 1 && page.value > 1) page.value--
     await loadUsers()
   } catch (err) {
     error.value = apiErrorMessage(err)

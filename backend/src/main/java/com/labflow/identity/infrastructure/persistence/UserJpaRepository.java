@@ -15,7 +15,9 @@ public interface UserJpaRepository extends JpaRepository<UserJpaEntity, Long> {
 
     Optional<UserJpaEntity> findByUsername(String username);
 
-    boolean existsByUsername(String username);
+    // 与唯一约束保持一致，已删除账号的用户名也保留给原用户。
+    @Query(value = "select exists(select 1 from users where username = :username)", nativeQuery = true)
+    boolean existsByUsername(@Param("username") String username);
 
     @EntityGraph(attributePaths = {"roles", "roles.permissions"})
     @Query("select u from UserJpaEntity u where u.id = :id")

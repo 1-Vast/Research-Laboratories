@@ -5,5 +5,6 @@ package com.labflow.research.domain.repository;
  */
 public interface UserDirectory {
 
-    boolean existsEnabled(Long userId);
+    /** 持有用户行锁至事务结束，防止分配新职责时账号被并发删除。 */
+    boolean lockEnabledUser(Long userId);
 }

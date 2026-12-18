@@ -59,6 +59,19 @@ class UserDomainTest {
     }
 
     @Test
+    @DisplayName("删除禁用中的账号后，清空授权并禁止恢复")
+    void deletionIsFinalEvenForDisabledUsers() {
+        User user = newUser();
+        user.disable(now);
+        user.delete(now.plusSeconds(1));
+        assertThat(user.deletedAt()).isEqualTo(now.plusSeconds(1));
+        assertThat(user.enabled()).isFalse();
+        assertThat(user.roles()).isEmpty();
+        assertThatThrownBy(() -> user.enable(now.plusSeconds(2)))
+                .isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
     @DisplayName("改密：递增 auth_version")
     void changePasswordBumpsAuthVersion() {
         User user = newUser();

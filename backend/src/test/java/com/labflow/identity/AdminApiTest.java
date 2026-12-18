@@ -139,6 +139,38 @@ class AdminApiTest extends ApiTestSupport {
     }
 
     @Test
+    @DisplayName("禁用可恢复，删除后不可查、不可重新启用或占用同一用户名")
+    void disabledUsersCanBeRestoredButDeletedUsersCannot() throws Exception {
+        String admin = loginAsAdmin();
+        String username = uniqueUsername("lifecycle");
+        long id = registerUser(username);
+        String url = "/api/v1/admin/users/" + id;
+        String search = "/api/v1/admin/users?keyword=" + username;
+
+        userAdmin.setEnabled(id, false, null);
+        getWithToken(search, admin).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.total").value(1))
+                .andExpect(jsonPath("$.data.items[0].enabled").value(false));
+        userAdmin.setEnabled(id, true, null);
+        String access = login(username, "Passw0rd1");
+
+        mockMvc.perform(delete(url).header("Authorization", "Bearer " + admin))
+                .andExpect(status().isNoContent());
+        getWithToken(search, admin).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.total").value(0))
+                .andExpect(jsonPath("$.data.items").isEmpty());
+        getWithToken(url, admin).andExpect(status().isNotFound());
+        mockMvc.perform(patch(url + "/enabled").header("Authorization", "Bearer " + admin)
+                        .contentType(MediaType.APPLICATION_JSON).content(json(Map.of("enabled", true))))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("USER_NOT_FOUND"));
+        getWithToken("/api/v1/me", access).andExpect(status().isUnauthorized());
+        assertThat(users.findByUsername(username)).isEmpty();
+        postJson("/api/v1/auth/register", Map.of("username", username, "password", "Passw0rd1"))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("DUPLICATE_USERNAME"));
+    }
+
+    @Test
     @DisplayName("自定义角色可改名，内置角色不可改名")
     void roleRenameRules() throws Exception {
         String token = loginAsAdmin();
@@ -223,7 +255,9 @@ class AdminApiTest extends ApiTestSupport {
             executor.awaitTermination(5, TimeUnit.SECONDS);
             // 即使保护发生回归，后续测试仍可使用种子管理员。
             userAdmin.assignRoles(originalAdmin, List.of("SYS_ADMIN"), originalAdmin);
-            userAdmin.assignRoles(otherAdmin, List.of("RESEARCHER"), originalAdmin);
+            if (users.findById(otherAdmin).isPresent()) {
+                userAdmin.assignRoles(otherAdmin, List.of("RESEARCHER"), originalAdmin);
+            }
         }
     }
 

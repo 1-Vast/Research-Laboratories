@@ -33,9 +33,8 @@ class ReportArchiveTests(unittest.TestCase):
         ]
         data = {
             "/auth/refresh": dict(accessToken="test", user=user),
-            "/projects/1/permissions": dict(leader=True, labPi=False, archived=archived),
             "/projects/1/tasks": dict(items=[], total=0),
-            "/projects/1/reports": dict(total=len(rows), items=[
+            "/projects/1/reports": dict(total=len(rows), archived=archived, reviewableIds=[3], items=[
                 dict(row, weekStart=f"2026-11-{2 + i * 7:02}", taskIds=[], version=0)
                 for i, row in enumerate(rows)
             ]),
@@ -43,8 +42,6 @@ class ReportArchiveTests(unittest.TestCase):
 
         def respond(route):
             path = urlsplit(route.request.url).path.removeprefix("/api/v1")
-            if path == "/projects/1/permissions" and archived is None:
-                return route.fulfill(status=503, json=dict(message="项目状态查询失败"))
             route.fulfill(json=dict(data=data[path]))
 
         page.route("**/api/v1/**", respond)
@@ -73,7 +70,7 @@ class ReportArchiveTests(unittest.TestCase):
         page.get_by_role("button", name="写周报").click()
         expect(page.locator(".editor-panel")).not_to_contain_text(NOTE)
 
-    def test_failed_permission_request_keeps_writes_hidden(self):
+    def test_missing_archive_status_keeps_writes_hidden(self):
         page = self.open_reports(None)
         expect(page.get_by_role("button", name="写周报")).to_have_count(0)
         expect(page.get_by_role("table").get_by_role("button")).to_have_count(0)

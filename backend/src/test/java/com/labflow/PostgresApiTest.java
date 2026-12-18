@@ -2,6 +2,7 @@ package com.labflow;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jayway.jsonpath.JsonPath;
+import com.labflow.identity.application.UserAdminService;
 import com.labflow.research.application.ProjectService;
 import com.labflow.research.application.ReportService;
 import com.labflow.research.application.TaskService;
@@ -86,6 +87,9 @@ class PostgresApiTest {
 
     @Autowired
     private ProjectService projectService;
+
+    @Autowired
+    private UserAdminService userAdmin;
 
     @Autowired
     private TaskService taskService;
@@ -326,6 +330,45 @@ class PostgresApiTest {
                 from lab_resources r cross join users u
                 where u.username = ?
                 """, purpose, OffsetDateTime.parse(start), OffsetDateTime.parse(end), username)).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("并发立项等待账号删除事务提交，不能留下失去负责人的项目")
+    void concurrentProjectCreationWaitsForUserDeletion() throws Exception {
+        long leader = register("lead" + UUID.randomUUID().toString().substring(0, 8));
+        userAdmin.assignRoles(leader, List.of("PROJECT_LEADER"), null);
+        Long lab = jdbcTemplate.queryForObject("select id from labs where code = 'LAB-A'", Long.class);
+        jdbcTemplate.update("""
+                insert into lab_members(lab_id, user_id, member_type, joined_at)
+                values (?, ?, 'MEMBER', current_timestamp)
+                """, lab, leader);
+        TransactionTemplate transaction = new TransactionTemplate(transactionManager);
+        ExecutorService worker = Executors.newSingleThreadExecutor();
+        CompletableFuture<Integer> creatorPid = new CompletableFuture<>();
+        try {
+            Future<?> creation = transaction.execute(ignored -> {
+                userAdmin.delete(leader, null);
+                Integer deleterPid = jdbcTemplate.queryForObject("select pg_backend_pid()", Integer.class);
+                Future<?> pending = worker.submit(() -> transaction.executeWithoutResult(tx -> {
+                    creatorPid.complete(jdbcTemplate.queryForObject("select pg_backend_pid()", Integer.class));
+                    projectService.create(new CreateProjectCommand(lab, "Concurrent draft", null, null, null), leader);
+                }));
+                await().atMost(10, TimeUnit.SECONDS).until(() -> pending.isDone() || Boolean.TRUE.equals(
+                        jdbcTemplate.queryForObject("select ? = any(pg_blocking_pids(?))", Boolean.class,
+                                deleterPid, creatorPid.getNow(-1))));
+                assertThat(pending).as("立项必须等待删除事务提交").isNotDone();
+                return pending;
+            });
+            assertThatThrownBy(() -> creation.get(15, TimeUnit.SECONDS))
+                    .hasCauseInstanceOf(BusinessException.class)
+                    .satisfies(failure -> assertThat(((BusinessException) failure.getCause()).code())
+                            .isEqualTo(ErrorCode.USER_NOT_FOUND));
+            assertThat(jdbcTemplate.queryForObject("select count(*) from projects where leader_id = ?",
+                    Integer.class, leader)).isZero();
+        } finally {
+            worker.shutdownNow();
+            worker.awaitTermination(15, TimeUnit.SECONDS);
+        }
     }
 
     @Test

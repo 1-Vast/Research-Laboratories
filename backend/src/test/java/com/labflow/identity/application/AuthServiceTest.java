@@ -74,7 +74,7 @@ class AuthServiceTest {
         when(users.save(any())).thenAnswer(inv -> {
             User user = inv.getArgument(0);
             return User.restore(9L, user.username(), user.passwordHash(), user.email(), user.displayName(),
-                    user.enabled(), user.authVersion(), user.createdAt(), user.updatedAt(), user.roles());
+                    user.enabled(), user.authVersion(), user.createdAt(), user.updatedAt(), user.deletedAt(), user.roles());
         });
 
         User saved = service.register(new RegisterCommand("Bob", "Passw0rd1", "bob@labflow.test", "Bob"));
@@ -121,7 +121,7 @@ class AuthServiceTest {
     @DisplayName("登录失败：密码错误、用户不存在、账号禁用返回同一错误码")
     void loginFailsUniformly() {
         User disabled = User.restore(2L, "carol", encoder.encode("Passw0rd1"), null, null, false, 0,
-                NOW, NOW, Set.of(researcherRole()));
+                NOW, NOW, null, Set.of(researcherRole()));
         when(users.findByUsername("alice")).thenReturn(Optional.of(activeUser()));
         when(users.findByUsername("carol")).thenReturn(Optional.of(disabled));
         when(users.findByUsername("ghost")).thenReturn(Optional.empty());
@@ -199,7 +199,7 @@ class AuthServiceTest {
 
     private User activeUser() {
         return User.restore(1L, "alice", encoder.encode("Passw0rd1"), "alice@labflow.test", "Alice", true, 0,
-                NOW, NOW, Set.of(researcherRole()));
+                NOW, NOW, null, Set.of(researcherRole()));
     }
 
     private Role researcherRole() {

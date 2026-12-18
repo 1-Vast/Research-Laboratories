@@ -34,7 +34,7 @@ final class IdentityMapper {
                 .collect(Collectors.toCollection(LinkedHashSet::new));
         return User.restore(entity.getId(), entity.getUsername(), entity.getPasswordHash(), entity.getEmail(),
                 entity.getDisplayName(), entity.isEnabled(), entity.getAuthVersion(), entity.getCreatedAt(),
-                entity.getUpdatedAt(), roles);
+                entity.getUpdatedAt(), entity.getDeletedAt(), roles);
     }
 
     static void copyToEntity(User user, UserJpaEntity entity) {
@@ -46,6 +46,7 @@ final class IdentityMapper {
         entity.setAuthVersion(user.authVersion());
         entity.setCreatedAt(user.createdAt());
         entity.setUpdatedAt(user.updatedAt());
+        entity.setDeletedAt(user.deletedAt());
     }
 
     static void copyToEntity(Role role, RoleJpaEntity entity) {

@@ -3,11 +3,12 @@ package com.labflow.research.infrastructure.persistence;
 import com.labflow.research.domain.repository.UserDirectory;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
-/** 用户存在性只读适配器；同样避免为身份模块的表造实体。 */
+/** 在科研业务的写事务内锁定账号，避免依赖身份模块的实体。 */
 @Repository
-@Transactional(readOnly = true)
+@Transactional(propagation = Propagation.MANDATORY)
 public class UserDirectoryAdapter implements UserDirectory {
 
     private final JdbcTemplate jdbc;
@@ -17,12 +18,9 @@ public class UserDirectoryAdapter implements UserDirectory {
     }
 
     @Override
-    public boolean existsEnabled(Long userId) {
-        if (userId == null) {
-            return false;
-        }
-        Integer count = jdbc.queryForObject(
-                "select count(*) from users where id = ? and enabled = true", Integer.class, userId);
-        return count != null && count > 0;
+    public boolean lockEnabledUser(Long userId) {
+        return userId != null && !jdbc.queryForList("""
+                select id from users where id = ? and enabled = true and deleted_at is null for update
+                """, Long.class, userId).isEmpty();
     }
 }

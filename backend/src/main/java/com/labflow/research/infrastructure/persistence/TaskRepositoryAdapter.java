@@ -7,8 +7,6 @@ import com.labflow.research.domain.repository.TaskRepository;
 import com.labflow.shared.api.PageResult;
 import com.labflow.shared.api.SortSpec;
 import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
-import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -64,19 +62,16 @@ public class TaskRepositoryAdapter implements TaskRepository {
         String pattern = keyword == null || keyword.isBlank()
                 ? null
                 : "%" + keyword.trim().toLowerCase(Locale.ROOT) + "%";
-        return toPage(tasks.search(projectId, status, assigneeId, pattern, pageRequest(page, size, sort)), page, size);
+        return toPage(tasks.search(projectId, status, assigneeId, pattern,
+                StablePageRequest.of(page, size, sort)), page, size);
     }
 
     @Override
     public PageResult<Task> searchMine(Long assigneeId, List<Long> piLabIds, TaskStatus status,
                                        int page, int size, SortSpec sort) {
         List<Long> scope = piLabIds.isEmpty() ? List.of(-1L) : piLabIds;
-        return toPage(tasks.searchMine(assigneeId, scope, status, pageRequest(page, size, sort)), page, size);
-    }
-
-    private PageRequest pageRequest(int page, int size, SortSpec sort) {
-        Sort.Direction direction = sort.ascending() ? Sort.Direction.ASC : Sort.Direction.DESC;
-        return PageRequest.of(page - 1, size, Sort.by(direction, sort.field()));
+        return toPage(tasks.searchMine(assigneeId, scope, status,
+                StablePageRequest.of(page, size, sort)), page, size);
     }
 
     private PageResult<Task> toPage(Page<TaskJpaEntity> result, int page, int size) {
