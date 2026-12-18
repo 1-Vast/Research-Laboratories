@@ -16,6 +16,16 @@ mvnw.cmd verify
 > 本机验证使用 JDK 17 + Maven 3.9.11；CI 使用 GitHub Actions（Ubuntu + Temurin 17），每次推送自动执行同一命令。
 > 测试使用 H2 内存库并执行**真实 Flyway 迁移脚本**，因此同时验证了 DDL 与种子数据的可用性。
 
+## PR #23 用户删除回归（2026 年 12 月 18 日）
+
+在 JDK 17 上执行 `clean verify`，399 项全部通过，无跳过。JaCoCo 整体行覆盖率为 3748/3989（93.96%），11 个 Service 类为 1045/1096（95.35%）。临时 PostgreSQL 关闭后仍出现下文记录的 4 条定时清理连接错误。
+
+- `ProjectApiTest` 覆盖五种未归档状态下删除负责人返回 409。草稿负责人原会话、实验室和项目成员资格仍有效，重新登录后可以提交草稿。仅负责归档项目的用户和普通成员可以删除，保留历史关联。
+- `LabManagementApiTest` 覆盖唯一 PI、多 PI 和跨实验室任命。撤销全部任命后可删除账号。
+- `PostgresApiTest` 验证并发立项会等待删除事务。删除提交后，立项失败且不留下项目记录。
+
+另用 `sql/schema.sql` 和 `sql/data.sql` 初始化临时 PostgreSQL，通过实际 HTTP 请求复核草稿负责人、在任 PI 和普通成员的删除结果，随后运行 `scripts/e2e_smoke.py`，76 项通过。前端生产构建和 15 项 Chrome 模拟接口测试均通过。
+
 ## 验收版本 ccdd4d6
 
 2026 年 12 月 17 日在 JDK 17 上运行 `clean verify`，共 391 项，失败、错误、跳过均为 0。JaCoCo 整体行覆盖率为 3739/3981（93.92%），11 个 Service 类为 1035/1086（95.30%）。可查阅[覆盖率截图](assets/jacoco-ccdd4d6.png)。

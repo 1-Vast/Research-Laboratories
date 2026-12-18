@@ -123,6 +123,7 @@ class ProjectServiceTest {
     @DisplayName("不在该实验室时不能创建项目")
     void createFailsWhenNotLabMember() {
         when(labScope.existsEnabled(LAB_ID)).thenReturn(true);
+        when(users.lockEnabledUser(LEADER_ID)).thenReturn(true);
         when(labScope.isMember(LAB_ID, LEADER_ID)).thenReturn(false);
         ErrorCode code = codeOf(() -> service.create(new CreateProjectCommand(LAB_ID, "项目", "目标", null, null),
                 LEADER_ID));
@@ -133,6 +134,7 @@ class ProjectServiceTest {
     @DisplayName("创建成功时负责人同时写入成员表，并记审计")
     void createRegistersLeaderAsMember() {
         when(labScope.existsEnabled(LAB_ID)).thenReturn(true);
+        when(users.lockEnabledUser(LEADER_ID)).thenReturn(true);
         when(labScope.isMember(LAB_ID, LEADER_ID)).thenReturn(true);
         when(projects.save(any(Project.class))).thenAnswer(inv -> inv.getArgument(0));
 
@@ -387,7 +389,7 @@ class ProjectServiceTest {
     @DisplayName("添加不存在的用户返回 404 语义")
     void addMemberRejectsUnknownUser() {
         givenExisting(project(1L, ProjectStatus.ACTIVE));
-        when(users.existsEnabled(MEMBER_ID)).thenReturn(false);
+        when(users.lockEnabledUser(MEMBER_ID)).thenReturn(false);
         assertThat(codeOf(() -> service.addMember(1L, MEMBER_ID, null, LEADER_ID)))
                 .isEqualTo(ErrorCode.USER_NOT_FOUND);
     }
@@ -396,7 +398,7 @@ class ProjectServiceTest {
     @DisplayName("重复添加成员返回 409")
     void addMemberRejectsDuplicate() {
         givenExisting(project(1L, ProjectStatus.ACTIVE));
-        when(users.existsEnabled(MEMBER_ID)).thenReturn(true);
+        when(users.lockEnabledUser(MEMBER_ID)).thenReturn(true);
         when(labScope.isMember(LAB_ID, MEMBER_ID)).thenReturn(true);
         when(members.isActiveMember(1L, MEMBER_ID)).thenReturn(true);
         assertThat(codeOf(() -> service.addMember(1L, MEMBER_ID, null, LEADER_ID)))
@@ -407,7 +409,7 @@ class ProjectServiceTest {
     @DisplayName("添加成员默认类型为 MEMBER")
     void addMemberDefaultsToMember() {
         givenExisting(project(1L, ProjectStatus.ACTIVE));
-        when(users.existsEnabled(MEMBER_ID)).thenReturn(true);
+        when(users.lockEnabledUser(MEMBER_ID)).thenReturn(true);
         when(labScope.isMember(LAB_ID, MEMBER_ID)).thenReturn(true);
         when(members.isActiveMember(1L, MEMBER_ID)).thenReturn(false);
 

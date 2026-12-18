@@ -22,8 +22,6 @@ public interface LabManagementRepository {
 
     Optional<Long> findEnabledUserId(String username, boolean piOnly);
 
-    boolean lockEnabledUser(Long userId);
-
     boolean hasPiRole(Long userId);
 
     Optional<String> findActiveMemberType(Long labId, Long userId);
@@ -34,6 +32,12 @@ public interface LabManagementRepository {
     boolean revokePi(Long labId, Long userId);
 
     boolean hasCurrentProject(Long labId, Long userId);
+
+    boolean leadsUnarchivedProject(Long userId);
+
+    boolean hasActivePiAppointment(Long userId);
+
+    void retireMemberships(Long userId);
 
     /** 保留关系行，撤销该实验室及其项目的成员资格。 */
     void deactivateMember(Long labId, Long userId);

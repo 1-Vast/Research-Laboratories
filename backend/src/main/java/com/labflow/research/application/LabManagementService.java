@@ -1,15 +1,19 @@
 package com.labflow.research.application;
 
+import com.labflow.identity.application.UserDeleted;
 import com.labflow.identity.domain.Usernames;
 import com.labflow.research.domain.repository.LabManagementRepository;
 import com.labflow.research.domain.repository.LabManagementRepository.LabDetails;
 import com.labflow.research.domain.repository.LabManagementRepository.LabMember;
 import com.labflow.research.domain.repository.LabScopeRepository;
+import com.labflow.research.domain.repository.UserDirectory;
 import com.labflow.shared.audit.AuditRecorder;
 import com.labflow.shared.error.BusinessException;
 import com.labflow.shared.error.ErrorCode;
+import org.springframework.context.event.EventListener;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
@@ -24,13 +28,15 @@ public class LabManagementService {
 
     private final LabManagementRepository labs;
     private final LabScopeRepository scope;
+    private final UserDirectory users;
     private final AuditRecorder audit;
     private final Clock clock;
 
     public LabManagementService(LabManagementRepository labs, LabScopeRepository scope,
-                                AuditRecorder audit, Clock clock) {
+                                UserDirectory users, AuditRecorder audit, Clock clock) {
         this.labs = labs;
         this.scope = scope;
+        this.users = users;
         this.audit = audit;
         this.clock = clock;
     }
@@ -136,6 +142,20 @@ public class LabManagementService {
         }
     }
 
+    // 同步参与删除事务。发布方已锁定用户行，职责冲突会回滚整个删除操作。
+    @EventListener
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void onUserDeleted(UserDeleted event) {
+        Long userId = event.userId();
+        if (labs.leadsUnarchivedProject(userId)) {
+            throw new BusinessException(ErrorCode.CONFLICT, "该用户仍负责未归档项目，请先完成项目交接或归档");
+        }
+        if (labs.hasActivePiAppointment(userId)) {
+            throw new BusinessException(ErrorCode.CONFLICT, "该用户仍担任实验室 PI，请先完成交接并撤销所有 PI 任命");
+        }
+        labs.retireMemberships(userId);
+    }
+
     private void lockManagedLab(Long labId, Long actorId, String action) {
         requirePi(labId, actorId, action);
         requireLockedLab(labId);
@@ -157,7 +177,7 @@ public class LabManagementService {
     }
 
     private void requireEnabledUser(Long userId) {
-        if (!labs.lockEnabledUser(userId)) {
+        if (!users.lockEnabledUser(userId)) {
             throw new BusinessException(ErrorCode.USER_NOT_FOUND);
         }
     }

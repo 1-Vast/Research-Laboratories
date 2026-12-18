@@ -174,6 +174,7 @@ sequenceDiagram
 - 迁移脚本：`V1__schema.sql`（身份与授权 10 张表）、`V2__seed_data.sql`（种子数据）、`V3__research_core.sql`（科研业务 7 张表）、`V4__resource_booking.sql`（资源与预约 2 张表 + 权限补齐）、`V5__task_pi_review_and_project_member_types.sql`（任务审批和成员标记校正）、`V7__research_artifacts.sql`（成果与附件）、`V8__task_submission_attachments.sql`（任务交付附件）、`V9__short_demo_usernames.sql`（演示账号更名），Flyway 按版本号顺序执行
 - `V10__mail_outbox.sql` 增加邮件队列表，共 **24 张表**。
 - `V11__user_soft_delete.sql` 增加 `users.deleted_at`。禁用后可以启用。删除会保留用户名和历史记录，撤销会话、角色与成员资格，普通查询和启用该用户返回 404。历史禁用状态不自动转换。
+- 用户仍负责未归档项目（含草稿）或仍有实验室 PI 任命时，删除会返回 409，原账号和成员资格不变。请先完成项目交接或归档，并在实验室管理中撤销相关 PI 任命。仅持有 PI 系统角色不影响删除。
 
 **身份与授权（10 张）**
 

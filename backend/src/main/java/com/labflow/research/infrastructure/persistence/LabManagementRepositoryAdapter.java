@@ -1,8 +1,6 @@
 package com.labflow.research.infrastructure.persistence;
 
-import com.labflow.identity.application.UserDeleted;
 import com.labflow.research.domain.repository.LabManagementRepository;
-import org.springframework.context.event.EventListener;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
@@ -82,12 +80,6 @@ public class LabManagementRepositoryAdapter implements LabManagementRepository {
     }
 
     @Override
-    public boolean lockEnabledUser(Long userId) {
-        return !jdbc.queryForList("select id from users where id = ? and enabled = true for update",
-                Long.class, userId).isEmpty();
-    }
-
-    @Override
     public boolean hasPiRole(Long userId) {
         return !jdbc.queryForList("select u.id from users u where u.id = ? and " + PI_ROLE,
                 Long.class, userId).isEmpty();
@@ -145,11 +137,24 @@ public class LabManagementRepositoryAdapter implements LabManagementRepository {
         deactivateProjectMemberships(labId, userId);
     }
 
-    // 与账户删除同步提交，保留关联历史，同时防止继续向已删除成员分派任务。
-    @EventListener
-    public void retireMemberships(UserDeleted event) {
-        jdbc.update("update lab_members set active = false where user_id = ? and active = true", event.userId());
-        jdbc.update("update project_members set active = false where user_id = ? and active = true", event.userId());
+    @Override
+    public boolean leadsUnarchivedProject(Long userId) {
+        return Boolean.TRUE.equals(jdbc.queryForObject("""
+                select exists(select 1 from projects where leader_id = ? and status <> 'ARCHIVED')
+                """, Boolean.class, userId));
+    }
+
+    @Override
+    public boolean hasActivePiAppointment(Long userId) {
+        return Boolean.TRUE.equals(jdbc.queryForObject("""
+                select exists(select 1 from lab_members where user_id = ? and active = true and member_type = 'PI')
+                """, Boolean.class, userId));
+    }
+
+    @Override
+    public void retireMemberships(Long userId) {
+        jdbc.update("update lab_members set active = false where user_id = ? and active = true", userId);
+        jdbc.update("update project_members set active = false where user_id = ? and active = true", userId);
     }
 
     private void deactivateProjectMemberships(Long labId, Long userId) {

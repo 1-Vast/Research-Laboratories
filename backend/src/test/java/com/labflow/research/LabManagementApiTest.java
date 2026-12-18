@@ -9,6 +9,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
 
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
@@ -66,6 +67,40 @@ class LabManagementApiTest extends ApiTestSupport {
         assertThat(jdbc.queryForObject("""
                 select count(*) from audit_events where action = 'lab.appointPi' and target_id = ?
                 """, Long.class, String.valueOf(lab))).isEqualTo(1L);
+    }
+
+    @Test
+    void deletionRequiresExplicitRevocationOfAllPiAppointments() throws Exception {
+        String admin = loginAsAdmin();
+        String username = uniqueUsername("appointed");
+        postJsonWithToken("/api/v1/admin/users", Map.of("username", username, "password", DEMO_PASSWORD,
+                "roles", List.of("PI")), admin).andExpect(status().isCreated());
+        long id = userId(username);
+        long first = createLab(admin, uniqueUsername("multi-"));
+        long second = createLab(admin, uniqueUsername("sole-"));
+        appointment(first, userId(PI), admin).andExpect(status().isOk());
+        appointment(first, id, admin).andExpect(status().isOk());
+        String token = login(username, DEMO_PASSWORD);
+        String account = "/api/v1/admin/users/" + id;
+
+        // 即使有其他 PI，也必须先通过任免接口解除本人的职责。
+        mockMvc.perform(delete(account).header("Authorization", "Bearer " + admin))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("CONFLICT"))
+                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("PI")));
+        getWithToken(LABS + "/" + first + "/members", token).andExpect(status().isOk());
+        appointment(second, id, admin).andExpect(status().isOk());
+        mockMvc.perform(delete(LABS + "/" + first + "/pi/" + id).header("Authorization", "Bearer " + admin))
+                .andExpect(status().isNoContent());
+        mockMvc.perform(delete(account).header("Authorization", "Bearer " + admin))
+                .andExpect(status().isConflict());
+        getWithToken(LABS + "/" + second + "/members", token).andExpect(status().isOk());
+
+        mockMvc.perform(delete(LABS + "/" + second + "/pi/" + id).header("Authorization", "Bearer " + admin))
+                .andExpect(status().isNoContent());
+        mockMvc.perform(delete(account).header("Authorization", "Bearer " + admin))
+                .andExpect(status().isNoContent());
+        getWithToken("/api/v1/me", token).andExpect(status().isUnauthorized());
     }
 
     @Test

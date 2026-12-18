@@ -117,6 +117,10 @@ public class ProjectService {
         if (!labScope.existsEnabled(command.labId())) {
             throw new BusinessException(ErrorCode.LAB_NOT_FOUND);
         }
+        // 与实验室任命保持相同的锁顺序：先实验室，后用户。等待删除事务完成后重新校验。
+        if (!users.lockEnabledUser(actorId)) {
+            throw new BusinessException(ErrorCode.USER_NOT_FOUND);
+        }
         if (!labScope.isMember(command.labId(), actorId)) {
             throw new BusinessException(ErrorCode.LAB_SCOPE_FORBIDDEN, "只能在自己所属的实验室下创建项目");
         }
@@ -262,10 +266,10 @@ public class ProjectService {
         if (type == ProjectMember.Type.LEADER) {
             throw new BusinessException(ErrorCode.VALIDATION_FAILED, "新增项目成员的类型只能为 MEMBER");
         }
-        if (!users.existsEnabled(userId)) {
+        labScope.lockLab(project.labId());
+        if (!users.lockEnabledUser(userId)) {
             throw new BusinessException(ErrorCode.USER_NOT_FOUND);
         }
-        labScope.lockLab(project.labId());
         if (!labScope.isMember(project.labId(), userId)) {
             throw new BusinessException(ErrorCode.LAB_SCOPE_FORBIDDEN, "只能添加本实验室成员");
         }
