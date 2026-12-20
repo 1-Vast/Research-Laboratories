@@ -1,14 +1,37 @@
 # LabFlow · 科研实验室智能协同管理平台
 
-[课程项目书](docs/项目书.md) · [郑淼个人简历](docs/郑淼-个人简历.md) · [AI 使用记录](docs/prompts.md)
+## 期末答辩与验收
 
-面向高校科研实验室的前后端分离协同管理系统：科研项目立项与结项、任务分派与验收、周报汇报、资源预约、成果与附件管理。
+**[课程项目书](docs/项目书.md)　·　[团队分工与学号](#2-团队与分工表)　·　[郑淼个人简历](docs/郑淼-个人简历.md)　·　[任务书逐项核对](docs/任务书与附加分核对.md)**
+
+LabFlow 支持实验室从项目立项、任务分派到周报审核和设备预约的日常协作。以下入口按现场验收顺序排列。
+
+| 验收内容 | 现场操作与核对材料 |
+| --- | --- |
+| **启动与登录** | [本地运行](#9-本地运行) · [四种角色的演示账号](#10-演示账号) · [5 分钟演示脚本](docs/演示脚本.md) |
+| **认证与权限** | [角色权限矩阵](#5-rbac-设计) · [接口文档](#8-接口文档) · 退出后旧令牌返回 401，普通用户直接调用管理接口返回 403 |
+| **业务流程** | [功能清单](#7-功能清单) · 演示任务交付与验收，再验证草稿项目派工返回 409、修改他人周报返回 403 |
+| **架构与数据** | [系统架构](#4-系统架构) · [数据库与实体关系](#6-数据库设计) · [建表脚本](sql/schema.sql) · [演示数据](sql/data.sql) |
+| **个人讲解** | [郑淼负责的认证与权限代码](backend/src/main/java/com/labflow/identity/application/) · [郑如意负责的项目、任务与周报代码](backend/src/main/java/com/labflow/research/application/) |
+| **AI 使用与代码来源** | [核心提示词、对应文件与修改记录](docs/prompts.md) · [第三方代码声明](#13-第三方代码声明) · [开发日志](log/README.md) |
+
+### 现场运行全量测试
+
+**399 项通过，0 项跳过**　|　**11 个 Service 行覆盖率 95.35%**　|　**整体行覆盖率 93.96%**
+
+在独立测试目录的 `backend` 下打开 Windows PowerShell，开场运行以下命令。
+
+```powershell
+.\mvnw.cmd clean verify
+```
+
+完成后打开 `backend/target/site/jacoco/index.html` 展示本次结果。上方数据来自交付基线 `6b741df`，可对照 [JaCoCo 报告截图](docs/assets/jacoco-6b741df.png)、[覆盖率计算与测试记录](docs/testing.md) 和 [其他系统运行命令](#11-测试说明)。
+
+### 技术与设计资料
 
 - 技术栈：**Vue 3 + TypeScript / Spring Boot 3.4 / Spring Security + JWT / PostgreSQL（本地 H2）**
 - 立项、结项、任务交付、周报、成果和资源预约均可在页面操作。预约申请、审批和取消支持 WebSocket 实时通知。扩展功能及验证方法见[附加分核对表](docs/任务书与附加分核对.md)。
 - 设计文档索引：[初步设计总览](docs/design/00-初步设计总览.md) · [架构设计](docs/design/01-架构设计.md) · [数据库设计](docs/design/02-数据库设计.md) · [权限设计](docs/design/03-权限设计.md) · [接口设计](docs/design/04-接口设计.md) · [实施计划](docs/design/05-实施计划.md)
-- 演示与验证：[演示脚本](docs/演示脚本.md)（5 分钟核心演示、3 分钟问答，附加分演示最多 5 分钟） · [测试说明](docs/testing.md)
-- 进展记录：[log/](log/README.md)（按日期归档的开发日志与里程碑状态）
 
 [![CI](https://github.com/1-Vast/Research-Laboratories/actions/workflows/ci.yml/badge.svg)](https://github.com/1-Vast/Research-Laboratories/actions/workflows/ci.yml)
 
