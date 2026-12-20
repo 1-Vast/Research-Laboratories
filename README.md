@@ -42,12 +42,12 @@ flowchart LR
 
 ## 2. 团队与分工表
 
-本组共两人，贡献比例各为 50%，合计 100%。为保护个人信息，学号仅填写在本地课程提交版中。下表列出各自主要负责的模块，交叉参与的工作可按提交和评审记录核对。
+本组共两人，贡献比例各为 50%，合计 100%。下表列出各自主要负责的模块，交叉参与的工作可按提交和评审记录核对。
 
 | 姓名 | 学号 | 负责模块 | 主要文件或目录 | 贡献比例 |
 | --- | --- | --- | --- | --- |
-| 郑淼（1-Vast） | 线下填写 | 身份认证、RBAC、审计、CI、实验室管理、成果附件与部署，参与资源预约前端及并发修复 | `backend/src/main/java/com/labflow/identity/`、`shared/`、`research/application/ArtifactService.java`、`frontend/src/views/`、`.github/workflows/ci.yml`、`compose.yaml` | 50% |
-| 郑如意（renyz1121） | 线下填写 | 项目、任务、周报及对应页面，资源预约后端、WebSocket、Redis、SMTP、分页与用户删除修复、SQL 交付及测试 | `backend/src/main/java/com/labflow/research/`、`identity/application/UserAdminService.java`、`backend/src/test/java/com/labflow/`、`frontend/src/views/`、`scripts/`、`sql/` | 50% |
+| 郑淼（1-Vast） | 24219111204 | 身份认证、RBAC、审计、CI、实验室管理、成果附件与部署，参与资源预约前端及并发修复 | `backend/src/main/java/com/labflow/identity/`、`shared/`、`research/application/ArtifactService.java`、`frontend/src/views/`、`.github/workflows/ci.yml`、`compose.yaml` | 50% |
+| 郑如意（renyz1121） | 24219147220 | 项目、任务、周报及对应页面，资源预约后端、WebSocket、Redis、SMTP、分页与用户删除修复、SQL 交付及测试 | `backend/src/main/java/com/labflow/research/`、`identity/application/UserAdminService.java`、`backend/src/test/java/com/labflow/`、`frontend/src/views/`、`scripts/`、`sql/` | 50% |
 
 两位成员均有后端和测试提交。可用 `git log --no-merges --format="%h %an %s" -- backend/src/main backend/src/test` 核对。早期提交使用过不同的作者名，提交次数不直接代表贡献比例。
 
