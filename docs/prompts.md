@@ -311,3 +311,15 @@ Codex 接入 Jedis，修改 `ResourceService`、`LoginThrottle`、Nginx、Compos
 > 如果以后新增批量审批，开发者漏掉了加锁和冲突检查，能否让 PostgreSQL 在写入时再拦一次？本地 H2 应该怎样处理？
 
 [现有预约表迁移](../backend/src/main/resources/db/migration/V4__resource_booking.sql)没有时段排斥约束，以上并发保证依赖各写入入口遵守加锁协议。可选方案是在 PostgreSQL 上先检查历史重叠，再为已批准记录增加以资源 ID 和半开时间范围为条件的 GiST 排斥约束。H2 继续使用现有逻辑。若采用该方案，还需分别验证迁移路径、指定约束的冲突映射和真实 PostgreSQL 并发写入。目前未引入该约束。
+
+## 13. 早期业务实现与复核线索
+
+以下按 Git 提交回溯。提交作者能说明谁提交了改动，无法据此区分每一行由人或 AI 编写。三个模块的早期完整对话仍缺失，第 3 节模板和本节说明均不作为原始指令。
+
+| 模块 | 实现记录 | 可复核的行为 |
+| --- | --- | --- |
+| 项目 | 郑如意在 [2b8b72e](https://github.com/1-Vast/Research-Laboratories/commit/2b8b72e) 提交立项、结项与作用域校验 | 对照 ProjectService 和 ProjectServiceTest，检查非实验室成员创建项目被拒、创建者自动成为项目成员 |
+| 任务 | 郑如意在 [cd028ce](https://github.com/1-Vast/Research-Laboratories/commit/cd028ce) 提交分派、交付快照和退回重提 | 对照 TaskService 和 TaskApiTest，检查草稿派工和非受派人启动任务被拒 |
+| 周报 | 郑如意在 [4acb3fc](https://github.com/1-Vast/Research-Laboratories/commit/4acb3fc) 提交周报流程，在 [add6498](https://github.com/1-Vast/Research-Laboratories/commit/add6498) 修正跨页关联任务和自审入口 | 对照 ReportService 与 ReportApiTest，检查周起始日归一、草稿可见范围和审核人身份 |
+
+本次使用 Codex 对照任务书、分工表、提交历史和测试方法整理项目书、郑淼个人简历和本节索引。本次文档整理未修改业务代码。

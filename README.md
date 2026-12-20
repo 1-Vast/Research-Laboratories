@@ -1,5 +1,7 @@
 # LabFlow · 科研实验室智能协同管理平台
 
+[课程项目书](docs/项目书.md) · [郑淼个人简历](docs/郑淼-个人简历.md) · [AI 使用记录](docs/prompts.md)
+
 面向高校科研实验室的前后端分离协同管理系统：科研项目立项与结项、任务分派与验收、周报汇报、资源预约、成果与附件管理。
 
 - 技术栈：**Vue 3 + TypeScript / Spring Boot 3.4 / Spring Security + JWT / PostgreSQL（本地 H2）**
