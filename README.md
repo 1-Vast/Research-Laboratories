@@ -403,7 +403,7 @@ sequenceDiagram
 
 ## 9. 本地运行
 
-在 Windows 上从 `ccdd4d6` 的干净源码和空数据目录启动，约 67 秒后可用 Chrome 登录并查看资源。本次使用已缓存的 Maven 依赖、JDK 17 和 Node.js 24，前端执行 `npm ci --prefer-offline`。首次联网下载依赖所需时间取决于网络。
+此前在 Windows 上从 `ccdd4d6` 的干净源码和空数据目录启动，约 67 秒后可用 Chrome 登录并查看资源。本次使用已缓存的 Maven 依赖、JDK 17 和 Node.js 24，前端执行 `npm ci --prefer-offline`。首次联网下载依赖所需时间取决于网络。
 
 **Windows 快速启动**  安装下表中的 JDK 与 Node.js 后，双击根目录的 [start-labflow.cmd](start-labflow.cmd)。首次运行会安装前端依赖，后端就绪后自动打开 [登录页](http://localhost:5173)。保留两个窗口，用完后分别按 `Ctrl+C`。若 8080 或 5173 已被占用，先停止旧服务。
 
@@ -532,18 +532,18 @@ python scripts/e2e_smoke.py  # 在仓库根目录的另一个终端运行
 
 ### 11.2 验收结果
 
-本地实测代码版本为 `ccdd4d6`，JDK 17。后端 **391 项全部通过**，含 10 项 PostgreSQL 集成测试，零跳过。覆盖注册重名、登录成功与失败、退出后旧凭证 401、无权限 403、跨项目数据隔离、非法状态跳转和并发写入。前端生产构建通过。独立运行的 166 项 HTTP 检查和 15 项模拟接口浏览器测试均通过。
+从 [main 的 6b741df](https://github.com/1-Vast/Research-Laboratories/commit/6b741df11baea0b480561a6ed62dc2448ebacaf9) 导出源码，在 JDK 17 上复验。后端 **399 项全部通过**，含 11 项 PostgreSQL 集成测试，零跳过。覆盖注册重名、登录成功与失败、退出后旧凭证 401、无权限 403、跨项目数据隔离、非法状态跳转和并发写入。前端生产构建通过。独立运行的 166 项 HTTP 检查和 15 项模拟接口浏览器测试均通过。
 
 | JaCoCo 行覆盖率 | 已覆盖行 | 总行数 | 比例 |
 | --- | ---: | ---: | ---: |
-| 全部计入统计的类 | 3739 | 3981 | **93.92%** |
-| 两个 application 包中 11 个 Service 类 | 1035 | 1086 | **95.30%** |
+| 全部计入统计的类 | 3748 | 3989 | **93.96%** |
+| 两个 application 包中 11 个 Service 类 | 1045 | 1096 | **95.35%** |
 
-下图为本次 JaCoCo 报告首页。行覆盖率按 Lines 和对应的 Missed 计算。复现后可打开 `backend/target/site/jacoco/index.html`。
+下图为本次 JaCoCo 报告首页。总行数为 3989，未覆盖 241 行。按 Lines 列及其左侧的 Missed 列计算，行覆盖率为 (3989 − 241) ÷ 3989。复现后可打开 `backend/target/site/jacoco/index.html`。
 
-![ccdd4d6 的 JaCoCo 报告首页](docs/assets/jacoco-ccdd4d6.png)
+![6b741df 的 JaCoCo 报告首页](docs/assets/jacoco-6b741df.png)
 
-[测试清单、复验方法及日志说明](docs/testing.md) · [GitHub Actions 运行记录](https://github.com/1-Vast/Research-Laboratories/actions/workflows/ci.yml)
+[测试清单、复验方法及日志说明](docs/testing.md) · [主分支三项 CI](https://github.com/1-Vast/Research-Laboratories/actions/runs/50238437952)
 
 ## 12. 附加分申请（如实说明）
 
@@ -585,7 +585,7 @@ python scripts/e2e_smoke.py  # 在仓库根目录的另一个终端运行
 ## 14. AI 使用说明与核心 Prompt
 
 - DeepSeek Harness（`deepseek-flash`）参与早期设计、认证、RBAC、科研流程、前端和测试。Codex 参与资源预约、实验室、附件、通知、缓存、邮件、验收修复、自动化验证及文档整理。
-- [AI 使用记录](docs/prompts.md)列出了已保留的指令、对应文件和验证结果。项目书第 39 节的模块模板单独标记。项目、任务和周报初次开发时实际输入的完整指令、两位成员的手工修改仍待对照原始记录。
+- [AI 使用记录](docs/prompts.md)区分了留存的原始指令、项目书模板和通过日志与代码差异核实的修正。项目、任务和周报初期的完整逐字对话及个人手工编辑明细未在仓库中找到。
 - 每位成员需核对负责模块的权限、事务和测试结果，并能解释自己提交的代码。
 
 ---

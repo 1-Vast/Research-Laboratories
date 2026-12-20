@@ -16,44 +16,40 @@ mvnw.cmd verify
 > 本机验证使用 JDK 17 + Maven 3.9.11；CI 使用 GitHub Actions（Ubuntu + Temurin 17），每次推送自动执行同一命令。
 > 测试使用 H2 内存库并执行**真实 Flyway 迁移脚本**，因此同时验证了 DDL 与种子数据的可用性。
 
-## PR #23 用户删除回归（2026 年 12 月 18 日）
+## 交付版本 6b741df
 
-在 JDK 17 上执行 `clean verify`，399 项全部通过，无跳过。JaCoCo 整体行覆盖率为 3748/3989（93.96%），11 个 Service 类为 1045/1096（95.35%）。临时 PostgreSQL 关闭后仍出现下文记录的 4 条定时清理连接错误。
+从主分支合并提交 `6b741df` 直接导出源码，在 Windows、JDK 17 和已缓存依赖的环境运行 `mvnw.cmd -o -ntp -B clean verify`。耗时 4 分 55 秒，399 项全部通过，其中 11 项使用 PostgreSQL。失败、错误、跳过均为 0。
+
+| JaCoCo 行覆盖率 | 已覆盖 | 总行数 | 比例 |
+| --- | ---: | ---: | ---: |
+| 全部纳入统计的类 | 3748 | 3989 | 93.96% |
+| 11 个 Service 类 | 1045 | 1096 | 95.35% |
+
+[查看 JaCoCo 首页](assets/jacoco-6b741df.png)时，使用 Lines 和它左侧的 Missed 列计算。首页显示未覆盖 241 行。全部数字以 `jacoco.xml` 的 LINE 计数器为准。
+
+### PR #23 用户删除回归
+
+[复审提交 e8fff1e](https://github.com/1-Vast/Research-Laboratories/pull/23#pullrequestreview-6405624269) 与合并提交的文件树一致。复审人额外运行了一个临时复现用例，其本机共 400 项。仓库自带的测试共 399 项。
 
 - `ProjectApiTest` 覆盖五种未归档状态下删除负责人返回 409。草稿负责人原会话、实验室和项目成员资格仍有效，重新登录后可以提交草稿。仅负责归档项目的用户和普通成员可以删除，保留历史关联。
 - `LabManagementApiTest` 覆盖唯一 PI、多 PI 和跨实验室任命。撤销全部任命后可删除账号。
 - `PostgresApiTest` 验证并发立项会等待删除事务。删除提交后，立项失败且不留下项目记录。
 
-另用 `sql/schema.sql` 和 `sql/data.sql` 初始化临时 PostgreSQL，通过实际 HTTP 请求复核草稿负责人、在任 PI 和普通成员的删除结果，随后运行 `scripts/e2e_smoke.py`，76 项通过。前端生产构建和 15 项 Chrome 模拟接口测试均通过。
+### 独立检查
 
-## 验收版本 ccdd4d6
-
-2026 年 12 月 17 日在 JDK 17 上运行 `clean verify`，共 391 项，失败、错误、跳过均为 0。JaCoCo 整体行覆盖率为 3739/3981（93.92%），11 个 Service 类为 1035/1086（95.30%）。可查阅[覆盖率截图](assets/jacoco-ccdd4d6.png)。
+以下检查单独执行，不计入后端 399 项。本轮在干净导出的 `6b741df` 上运行前端 `npm ci --prefer-offline`、`npm run build`、浏览器回归和临时 H2 上的四组 HTTP 检查。使用 `python scripts/export_sql.py --check` 核对交付 SQL。表中其他轮次单独标明。
 
 | 独立验证 | 结果 | 证据 |
 | --- | --- | --- |
 | 真实 HTTP 与临时 H2 | 166 项通过 | `scripts/` 下 `e2e_smoke.py` 76 项、`resource_e2e_smoke.py` 28 项、`lab_e2e_smoke.py` 31 项、`artifact_e2e_smoke.py` 31 项。只在隔离数据和存储上运行 |
-| 手工建库 | PostgreSQL 和 H2 均通过 | 通过 JDBC 顺序执行 SQL，将表、约束、种子与 Flyway 对照，验证 ID 自增和唯一约束。手工创建的 PostgreSQL 库另通过 76 项主流程检查 |
-| 分页 | 每组 60 个不同 ID | H2 和 PostgreSQL 各测试我的任务、项目任务、资源、项目，固定数据后以 10 条为一页读取 6 页，与一次取全的结果比较 |
+| 手工建库 | PostgreSQL 主流程 76 项通过 | 在同一文件树的 `e8fff1e` 上按顺序执行 `sql/schema.sql`、`sql/data.sql` 后启动后端，验证草稿负责人和 PI 删除返回 409、普通成员删除成功，再运行 `e2e_smoke.py`。此前在 `ccdd4d6` 上还对照了 H2 与 PostgreSQL 的 Flyway 初始化结果 |
+| 分页（`ccdd4d6`） | 每组 60 个不同 ID | H2 和 PostgreSQL 各测试我的任务、项目任务、资源、项目，固定数据后以 10 条为一页读取 6 页，与一次取全的结果比较 |
 | Chrome 模拟接口 | 15 项通过 | 前端生产构建，覆盖任务、资源、自审、归档、退回意见及审批按钮 |
-| Chrome 连接真实后端 | 定向联调通过 | 受限角色可读授权资源。项目负责人审批成员周报，PI 审批负责人周报。PI 直接审批成员周报返回 403 |
+| Chrome 连接真实后端（`ccdd4d6`） | 定向联调通过 | 受限角色可读授权资源。项目负责人审批成员周报，PI 审批负责人周报。PI 直接审批成员周报返回 403 |
 
-浏览器回归需先启动前端，安装 Python Playwright 及 Chromium，然后在仓库根目录执行 `python -m unittest discover -s scripts -p "*browser_test.py" -v`。可通过 `LABFLOW_UI_URL` 指定前端地址，使用本机 Chrome 时设置 `PLAYWRIGHT_CHANNEL=chrome`。独立验证不计入后端 391 项。
+浏览器回归需先启动前端，安装 Python Playwright 及 Chromium，然后在仓库根目录执行 `python -m unittest discover -s scripts -p "*browser_test.py" -v`。可通过 `LABFLOW_UI_URL` 指定前端地址，使用本机 Chrome 时设置 `PLAYWRIGHT_CHANNEL=chrome`。
 
-### 干净源码启动与重启
-
-使用 `git archive ccdd4d6` 导出源码，初始无构建目录、node_modules 或 H2 数据文件。Windows 本机已有 JDK 17、Node.js 24 和 Maven 依赖缓存。前端执行 `npm ci --prefer-offline`、`npm run dev`，后端执行 `mvnw.cmd -o spring-boot:run`。服务仅监听本机。
-
-| 从导出开始计时 | 检查结果 |
-| ---: | --- |
-| 12.1 秒 | Vite 就绪 |
-| 60.9 秒 | 后端健康检查通过 |
-| 62.7 秒 | Swagger UI 可访问，OpenAPI 返回 68 条路径、93 项操作 |
-| 67.2 秒 | Chrome 以 PI 登录并看到实验室 A 工作站 |
-| 68.2 秒 | 注册 201、重复注册 409、无权限 403、退出后旧凭证 401 |
-| 97.6 秒 | 后端重启后仍可登录新注册的账号，权限及退出验证再次通过 |
-
-本次按手动启动路线验证，未测试首次下载全部依赖的耗时。认证请求通过 Vite 代理发往真实后端。演示文档中的 PowerShell 代码块另做了静态语法检查。
+### 本轮后端测试明细与日志
 
 本地测试日志保留了 4 条临时 PostgreSQL 关闭后的定时清理连接错误，涉及 `ArtifactCleanup` 与 `TaskAttachmentCleanup`。这组日志在修复前也出现过，未触发断言失败，测试环境的任务关闭顺序仍需单独排查。
 
@@ -67,15 +63,15 @@ mvnw.cmd verify
 | `ArtifactService` | 136 | 150 | 90.67% |
 | `AuthService` | 96 | 101 | 95.05% |
 | `BookingService` | 69 | 72 | 95.83% |
-| `LabManagementService` | 71 | 76 | 93.42% |
+| `LabManagementService` | 79 | 84 | 94.05% |
 | `ProjectScopeService` | 21 | 22 | 95.45% |
-| `ProjectService` | 156 | 156 | 100.00% |
+| `ProjectService` | 158 | 158 | 100.00% |
 | `ReportService` | 122 | 123 | 99.19% |
 | `ResourceService` | 58 | 61 | 95.08% |
 | `RoleAdminService` | 40 | 45 | 88.89% |
 | `TaskService` | 179 | 187 | 95.72% |
 | `UserAdminService` | 87 | 93 | 93.55% |
-| **合计** | **1035** | **1086** | **95.30%** |
+| **合计** | **1045** | **1096** | **95.35%** |
 
 </details>
 
@@ -97,7 +93,7 @@ mvnw.cmd verify
 | `BookingWindowTest` | 8 |
 | `CompositeKeyTest` | 2 |
 | `JwtServiceTest` | 6 |
-| `LabManagementApiTest` | 4 |
+| `LabManagementApiTest` | 5 |
 | `LabMembershipRevocationApiTest` | 2 |
 | `LocalArtifactStorageTest` | 3 |
 | `LoginThrottleTest` | 8 |
@@ -105,8 +101,8 @@ mvnw.cmd verify
 | `MailRecipientsTest` | 4 |
 | `PasswordChangeApiTest` | 8 |
 | `PasswordPolicyTest` | 6 |
-| `PostgresApiTest` | 10 |
-| `ProjectApiTest` | 16 |
+| `PostgresApiTest` | 11 |
+| `ProjectApiTest` | 22 |
 | `ProjectServiceTest` | 34 |
 | `ProjectTest` | 13 |
 | `RbacApiTest` | 14 |
@@ -127,8 +123,24 @@ mvnw.cmd verify
 | `TaskServiceTest` | 26 |
 | `TaskTest` | 12 |
 | `UserDomainTest` | 8 |
+| **合计** | **399** |
 
 </details>
+
+### 历史记录 · ccdd4d6 干净启动与重启计时
+
+使用 `git archive ccdd4d6` 导出源码，初始无构建目录、node_modules 或 H2 数据文件。Windows 本机已有 JDK 17、Node.js 24 和 Maven 依赖缓存。前端执行 `npm ci --prefer-offline`、`npm run dev`，后端执行 `mvnw.cmd -o spring-boot:run`。服务仅监听本机。
+
+| 从导出开始计时 | 检查结果 |
+| ---: | --- |
+| 12.1 秒 | Vite 就绪 |
+| 60.9 秒 | 后端健康检查通过 |
+| 62.7 秒 | Swagger UI 可访问，OpenAPI 返回 68 条路径、93 项操作 |
+| 67.2 秒 | Chrome 以 PI 登录并看到实验室 A 工作站 |
+| 68.2 秒 | 注册 201、重复注册 409、无权限 403、退出后旧凭证 401 |
+| 97.6 秒 | 后端重启后仍可登录新注册的账号，权限及退出验证再次通过 |
+
+本次按手动启动路线验证，未测试首次下载全部依赖的耗时。认证请求通过 Vite 代理发往真实后端。演示文档中的 PowerShell 代码块另做了静态语法检查。
 
 ## SMTP 邮件验证
 
@@ -356,10 +368,11 @@ mvnw.cmd verify
 
 ## 4. 端到端冒烟（真实 HTTP + 真实数据库）
 
-脚本 `scripts/e2e_smoke.py`，标准库实现，不引入额外依赖。执行前先起 dev 服务：
+脚本 `scripts/e2e_smoke.py` 使用 Python 标准库。请使用隔离的测试库和存储。先启动后端，再在第二个终端从仓库根目录执行脚本。
 
 ```bash
-cd backend && mvnw.cmd spring-boot:run -Dspring-boot.run.profiles=dev
+cd backend && ./mvnw spring-boot:run -Dspring-boot.run.profiles=dev
+# 第二个终端
 python scripts/e2e_smoke.py
 ```
 
@@ -373,7 +386,7 @@ python scripts/e2e_smoke.py
 
 ## 5. CI 证据
 
-[PR #23 的首轮 CI](https://github.com/1-Vast/Research-Laboratories/actions/runs/50009394163) 在 `ccdd4d6` 上通过后端测试、前端构建和 Compose 启动冒烟。
+[主分支 6b741df](https://github.com/1-Vast/Research-Laboratories/actions/runs/50238437952) 和 [PR #23 复审版本 e8fff1e](https://github.com/1-Vast/Research-Laboratories/actions/runs/50237928643) 均通过后端测试与覆盖率、前端构建和 Compose 启动冒烟。
 
 - [工作流](../.github/workflows/ci.yml) 在向 main 推送、提交或更新 PR 时运行，也可手动触发。包含后端测试与覆盖率、前端构建和 Compose 启动冒烟。
 - 后端使用 `./mvnw -B verify`，并上传 Surefire 与 JaCoCo 报告。前端运行 `npm ci` 和 `npm run build`。
