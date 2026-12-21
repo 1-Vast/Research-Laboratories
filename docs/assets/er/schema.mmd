@@ -1,0 +1,148 @@
+erDiagram
+    users {
+        BIGINT id PK
+    }
+    roles {
+        BIGINT id PK
+    }
+    permissions {
+        BIGINT id PK
+    }
+    user_roles {
+        BIGINT user_id PK, FK
+        BIGINT role_id PK, FK
+    }
+    role_permissions {
+        BIGINT role_id PK, FK
+        BIGINT permission_id PK, FK
+    }
+    auth_sessions {
+        UUID id PK
+        BIGINT user_id FK
+    }
+    refresh_tokens {
+        UUID id PK
+        UUID session_id FK
+    }
+    labs {
+        BIGINT id PK
+    }
+    lab_members {
+        BIGINT lab_id PK, FK
+        BIGINT user_id PK, FK
+    }
+    audit_events {
+        BIGINT id PK
+        BIGINT actor_id FK
+    }
+    projects {
+        BIGINT id PK
+        BIGINT lab_id FK
+        BIGINT leader_id FK
+    }
+    project_members {
+        BIGINT project_id PK, FK
+        BIGINT user_id PK, FK
+    }
+    project_reviews {
+        BIGINT id PK
+        BIGINT project_id FK
+        BIGINT reviewer_id FK
+    }
+    tasks {
+        BIGINT id PK
+        BIGINT project_id FK
+        BIGINT assignee_id FK
+    }
+    task_submissions {
+        BIGINT id PK
+        BIGINT task_id FK
+        BIGINT author_id FK
+        BIGINT reviewer_id FK
+    }
+    reports {
+        BIGINT id PK
+        BIGINT project_id FK
+        BIGINT author_id FK
+        BIGINT reviewer_id FK
+    }
+    report_tasks {
+        BIGINT report_id PK, FK
+        BIGINT task_id PK, FK
+    }
+    lab_resources {
+        BIGINT id PK
+        BIGINT lab_id FK
+        BIGINT created_by FK
+    }
+    resource_bookings {
+        BIGINT id PK
+        BIGINT resource_id FK
+        BIGINT lab_id FK
+        BIGINT applicant_id FK
+        BIGINT reviewer_id FK
+    }
+    artifacts {
+        BIGINT id PK
+        BIGINT project_id FK
+        BIGINT author_id FK
+        BIGINT reviewer_id FK
+    }
+    artifact_attachments {
+        BIGINT id PK
+        BIGINT artifact_id FK
+        BIGINT uploader_id FK
+    }
+    artifact_object_deletions {
+        VARCHAR object_key PK
+    }
+    task_attachments {
+        UUID id PK
+        BIGINT task_id FK
+        BIGINT uploader_id FK
+        BIGINT submission_id FK
+    }
+    mail_outbox {
+        BIGINT id PK
+        BIGINT recipient_id FK
+    }
+    users ||--o{ user_roles : "user_id"
+    roles ||--o{ user_roles : "role_id"
+    roles ||--o{ role_permissions : "role_id"
+    permissions ||--o{ role_permissions : "permission_id"
+    users ||--o{ auth_sessions : "user_id"
+    auth_sessions ||--o{ refresh_tokens : "session_id"
+    labs ||--o{ lab_members : "lab_id"
+    users ||--o{ lab_members : "user_id"
+    users |o--o{ audit_events : "actor_id"
+    labs ||--o{ projects : "lab_id"
+    users ||--o{ projects : "leader_id"
+    projects ||--o{ project_members : "project_id"
+    users ||--o{ project_members : "user_id"
+    projects ||--o{ project_reviews : "project_id"
+    users ||--o{ project_reviews : "reviewer_id"
+    projects ||--o{ tasks : "project_id"
+    users ||--o{ tasks : "assignee_id"
+    tasks ||--o{ task_submissions : "task_id"
+    users ||--o{ task_submissions : "author_id"
+    users |o--o{ task_submissions : "reviewer_id"
+    projects ||--o{ reports : "project_id"
+    users ||--o{ reports : "author_id"
+    users |o--o{ reports : "reviewer_id"
+    reports ||--o{ report_tasks : "report_id"
+    tasks ||--o{ report_tasks : "task_id"
+    labs ||--o{ lab_resources : "lab_id"
+    users ||--o{ lab_resources : "created_by"
+    lab_resources ||--o{ resource_bookings : "resource_id"
+    labs ||--o{ resource_bookings : "lab_id"
+    users ||--o{ resource_bookings : "applicant_id"
+    users |o--o{ resource_bookings : "reviewer_id"
+    projects ||--o{ artifacts : "project_id"
+    users ||--o{ artifacts : "author_id"
+    users |o--o{ artifacts : "reviewer_id"
+    artifacts ||--o{ artifact_attachments : "artifact_id"
+    users ||--o{ artifact_attachments : "uploader_id"
+    tasks ||--o{ task_attachments : "task_id"
+    users ||--o{ task_attachments : "uploader_id"
+    task_submissions |o--o{ task_attachments : "submission_id, task_id, uploader_id"
+    users ||--o{ mail_outbox : "recipient_id"

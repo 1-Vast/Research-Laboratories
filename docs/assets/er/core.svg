@@ -1,0 +1,108 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1680" height="1130" viewBox="0 0 1680 1130"><rect width="100%" height="100%" fill="#f6f9fc"/>
+<text x="58" y="66" fill="#163450" font-family="Microsoft YaHei, sans-serif" font-size="41" font-weight="700">LabFlow   /   科研项目核心 ER 图</text>
+<text x="60" y="109" fill="#436076" font-family="Microsoft YaHei, sans-serif" font-size="23" font-weight="400">从实验室立项到任务交付、周报关联与成果归档</text>
+<text x="1100" y="70" fill="#096e72" font-family="Microsoft YaHei, sans-serif" font-size="22" font-weight="600">1   一条记录       0..*   零到多条记录</text>
+<text x="1100" y="108" fill="#163450" font-family="Microsoft YaHei, sans-serif" font-size="21" font-weight="400">PK   主键             FK   外键</text>
+<rect x="60" y="153" width="420" height="208" rx="12" fill="white" stroke="#c6d5de" stroke-width="2"/><path d="M60 213v-48q0 -12 12 -12h396q12 0 12 12v48Z" fill="#203f61"/>
+<text x="76" y="192" fill="white" font-family="Microsoft YaHei, sans-serif" font-size="23" font-weight="600">实验室   labs</text>
+<text x="75" y="254" fill="#203f61" font-family="Microsoft YaHei, sans-serif" font-size="17" font-weight="700">PK</text>
+<text x="146" y="254" fill="#163450" font-family="Microsoft YaHei, sans-serif" font-size="21" font-weight="400">id</text>
+<text x="75" y="296" fill="#203f61" font-family="Microsoft YaHei, sans-serif" font-size="17" font-weight="700"></text>
+<text x="146" y="296" fill="#163450" font-family="Microsoft YaHei, sans-serif" font-size="21" font-weight="400">code, name</text>
+<text x="75" y="338" fill="#203f61" font-family="Microsoft YaHei, sans-serif" font-size="17" font-weight="700"></text>
+<text x="146" y="338" fill="#163450" font-family="Microsoft YaHei, sans-serif" font-size="21" font-weight="400">enabled</text>
+<rect x="630" y="153" width="420" height="208" rx="12" fill="white" stroke="#c6d5de" stroke-width="2"/><path d="M630 213v-48q0 -12 12 -12h396q12 0 12 12v48Z" fill="#203f61"/>
+<text x="646" y="192" fill="white" font-family="Microsoft YaHei, sans-serif" font-size="23" font-weight="600">科研项目   projects</text>
+<text x="645" y="254" fill="#203f61" font-family="Microsoft YaHei, sans-serif" font-size="17" font-weight="700">PK</text>
+<text x="716" y="254" fill="#163450" font-family="Microsoft YaHei, sans-serif" font-size="21" font-weight="400">id</text>
+<text x="645" y="296" fill="#203f61" font-family="Microsoft YaHei, sans-serif" font-size="17" font-weight="700">FK</text>
+<text x="716" y="296" fill="#163450" font-family="Microsoft YaHei, sans-serif" font-size="21" font-weight="400">lab_id, leader_id</text>
+<text x="645" y="338" fill="#203f61" font-family="Microsoft YaHei, sans-serif" font-size="17" font-weight="700"></text>
+<text x="716" y="338" fill="#163450" font-family="Microsoft YaHei, sans-serif" font-size="21" font-weight="400">name, status</text>
+<rect x="1200" y="153" width="420" height="208" rx="12" fill="white" stroke="#c6d5de" stroke-width="2"/><path d="M1200 213v-48q0 -12 12 -12h396q12 0 12 12v48Z" fill="#825329"/>
+<text x="1216" y="192" fill="white" font-family="Microsoft YaHei, sans-serif" font-size="23" font-weight="600">项目成果   artifacts</text>
+<text x="1215" y="254" fill="#825329" font-family="Microsoft YaHei, sans-serif" font-size="17" font-weight="700">PK</text>
+<text x="1286" y="254" fill="#163450" font-family="Microsoft YaHei, sans-serif" font-size="21" font-weight="400">id</text>
+<text x="1215" y="296" fill="#825329" font-family="Microsoft YaHei, sans-serif" font-size="17" font-weight="700">FK</text>
+<text x="1286" y="296" fill="#163450" font-family="Microsoft YaHei, sans-serif" font-size="21" font-weight="400">project_id, author_id</text>
+<text x="1215" y="338" fill="#825329" font-family="Microsoft YaHei, sans-serif" font-size="17" font-weight="700"></text>
+<text x="1286" y="338" fill="#163450" font-family="Microsoft YaHei, sans-serif" font-size="21" font-weight="400">title, status</text>
+<rect x="60" y="453" width="420" height="208" rx="12" fill="white" stroke="#c6d5de" stroke-width="2"/><path d="M60 513v-48q0 -12 12 -12h396q12 0 12 12v48Z" fill="#086c69"/>
+<text x="76" y="492" fill="white" font-family="Microsoft YaHei, sans-serif" font-size="23" font-weight="600">周报   reports</text>
+<text x="75" y="554" fill="#086c69" font-family="Microsoft YaHei, sans-serif" font-size="17" font-weight="700">PK</text>
+<text x="146" y="554" fill="#163450" font-family="Microsoft YaHei, sans-serif" font-size="21" font-weight="400">id</text>
+<text x="75" y="596" fill="#086c69" font-family="Microsoft YaHei, sans-serif" font-size="17" font-weight="700">FK</text>
+<text x="146" y="596" fill="#163450" font-family="Microsoft YaHei, sans-serif" font-size="21" font-weight="400">project_id, author_id</text>
+<text x="75" y="638" fill="#086c69" font-family="Microsoft YaHei, sans-serif" font-size="17" font-weight="700"></text>
+<text x="146" y="638" fill="#163450" font-family="Microsoft YaHei, sans-serif" font-size="21" font-weight="400">week_start, status</text>
+<rect x="630" y="453" width="420" height="208" rx="12" fill="white" stroke="#c6d5de" stroke-width="2"/><path d="M630 513v-48q0 -12 12 -12h396q12 0 12 12v48Z" fill="#325899"/>
+<text x="646" y="492" fill="white" font-family="Microsoft YaHei, sans-serif" font-size="23" font-weight="600">任务   tasks</text>
+<text x="645" y="554" fill="#325899" font-family="Microsoft YaHei, sans-serif" font-size="17" font-weight="700">PK</text>
+<text x="716" y="554" fill="#163450" font-family="Microsoft YaHei, sans-serif" font-size="21" font-weight="400">id</text>
+<text x="645" y="596" fill="#325899" font-family="Microsoft YaHei, sans-serif" font-size="17" font-weight="700">FK</text>
+<text x="716" y="596" fill="#163450" font-family="Microsoft YaHei, sans-serif" font-size="21" font-weight="400">project_id, assignee_id</text>
+<text x="645" y="638" fill="#325899" font-family="Microsoft YaHei, sans-serif" font-size="17" font-weight="700"></text>
+<text x="716" y="638" fill="#163450" font-family="Microsoft YaHei, sans-serif" font-size="21" font-weight="400">title, status</text>
+<rect x="1200" y="453" width="420" height="208" rx="12" fill="white" stroke="#c6d5de" stroke-width="2"/><path d="M1200 513v-48q0 -12 12 -12h396q12 0 12 12v48Z" fill="#825329"/>
+<text x="1216" y="492" fill="white" font-family="Microsoft YaHei, sans-serif" font-size="23" font-weight="600">成果附件   artifact_attachments</text>
+<text x="1215" y="554" fill="#825329" font-family="Microsoft YaHei, sans-serif" font-size="17" font-weight="700">PK</text>
+<text x="1286" y="554" fill="#163450" font-family="Microsoft YaHei, sans-serif" font-size="21" font-weight="400">id</text>
+<text x="1215" y="596" fill="#825329" font-family="Microsoft YaHei, sans-serif" font-size="17" font-weight="700">FK</text>
+<text x="1286" y="596" fill="#163450" font-family="Microsoft YaHei, sans-serif" font-size="21" font-weight="400">artifact_id, uploader_id</text>
+<text x="1215" y="638" fill="#825329" font-family="Microsoft YaHei, sans-serif" font-size="17" font-weight="700"></text>
+<text x="1286" y="638" fill="#163450" font-family="Microsoft YaHei, sans-serif" font-size="21" font-weight="400">file_name, status</text>
+<rect x="60" y="753" width="420" height="208" rx="12" fill="white" stroke="#c6d5de" stroke-width="2"/><path d="M60 813v-48q0 -12 12 -12h396q12 0 12 12v48Z" fill="#086c69"/>
+<text x="76" y="792" fill="white" font-family="Microsoft YaHei, sans-serif" font-size="23" font-weight="600">周报关联任务   report_tasks</text>
+<text x="75" y="854" fill="#086c69" font-family="Microsoft YaHei, sans-serif" font-size="17" font-weight="700">PK·FK</text>
+<text x="146" y="854" fill="#163450" font-family="Microsoft YaHei, sans-serif" font-size="21" font-weight="400">report_id</text>
+<text x="75" y="896" fill="#086c69" font-family="Microsoft YaHei, sans-serif" font-size="17" font-weight="700">PK·FK</text>
+<text x="146" y="896" fill="#163450" font-family="Microsoft YaHei, sans-serif" font-size="21" font-weight="400">task_id</text>
+<rect x="630" y="753" width="420" height="208" rx="12" fill="white" stroke="#c6d5de" stroke-width="2"/><path d="M630 813v-48q0 -12 12 -12h396q12 0 12 12v48Z" fill="#325899"/>
+<text x="646" y="792" fill="white" font-family="Microsoft YaHei, sans-serif" font-size="23" font-weight="600">交付快照   task_submissions</text>
+<text x="645" y="854" fill="#325899" font-family="Microsoft YaHei, sans-serif" font-size="17" font-weight="700">PK</text>
+<text x="716" y="854" fill="#163450" font-family="Microsoft YaHei, sans-serif" font-size="21" font-weight="400">id</text>
+<text x="645" y="896" fill="#325899" font-family="Microsoft YaHei, sans-serif" font-size="17" font-weight="700">FK</text>
+<text x="716" y="896" fill="#163450" font-family="Microsoft YaHei, sans-serif" font-size="21" font-weight="400">task_id, author_id</text>
+<text x="645" y="938" fill="#325899" font-family="Microsoft YaHei, sans-serif" font-size="17" font-weight="700"></text>
+<text x="716" y="938" fill="#163450" font-family="Microsoft YaHei, sans-serif" font-size="21" font-weight="400">submission_no, review_status</text>
+<rect x="1200" y="753" width="420" height="208" rx="12" fill="white" stroke="#c6d5de" stroke-width="2"/><path d="M1200 813v-48q0 -12 12 -12h396q12 0 12 12v48Z" fill="#325899"/>
+<text x="1216" y="792" fill="white" font-family="Microsoft YaHei, sans-serif" font-size="23" font-weight="600">任务附件   task_attachments</text>
+<text x="1215" y="854" fill="#325899" font-family="Microsoft YaHei, sans-serif" font-size="17" font-weight="700">PK</text>
+<text x="1286" y="854" fill="#163450" font-family="Microsoft YaHei, sans-serif" font-size="21" font-weight="400">id</text>
+<text x="1215" y="896" fill="#325899" font-family="Microsoft YaHei, sans-serif" font-size="17" font-weight="700">FK</text>
+<text x="1286" y="896" fill="#163450" font-family="Microsoft YaHei, sans-serif" font-size="21" font-weight="400">task_id, uploader_id</text>
+<text x="1215" y="938" fill="#325899" font-family="Microsoft YaHei, sans-serif" font-size="17" font-weight="700">FK</text>
+<text x="1286" y="938" fill="#163450" font-family="Microsoft YaHei, sans-serif" font-size="21" font-weight="400">submission_id</text>
+<path d="M480 248H630" fill="none" stroke="#486980" stroke-width="3"/>
+<text x="491" y="237" fill="#254a64" font-family="Microsoft YaHei, sans-serif" font-size="20" font-weight="700">1</text>
+<text x="578" y="237" fill="#254a64" font-family="Microsoft YaHei, sans-serif" font-size="20" font-weight="700">0..*</text>
+<path d="M1050 248H1200" fill="none" stroke="#486980" stroke-width="3"/>
+<text x="1061" y="237" fill="#254a64" font-family="Microsoft YaHei, sans-serif" font-size="20" font-weight="700">1</text>
+<text x="1148" y="237" fill="#254a64" font-family="Microsoft YaHei, sans-serif" font-size="20" font-weight="700">0..*</text>
+<path d="M630 313H530V402H270V453" fill="none" stroke="#486980" stroke-width="3"/>
+<text x="603" y="301" fill="#254a64" font-family="Microsoft YaHei, sans-serif" font-size="20" font-weight="700">1</text>
+<text x="282" y="440" fill="#254a64" font-family="Microsoft YaHei, sans-serif" font-size="20" font-weight="700">0..*</text>
+<path d="M840 361V453" fill="none" stroke="#486980" stroke-width="3"/>
+<text x="853" y="384" fill="#254a64" font-family="Microsoft YaHei, sans-serif" font-size="20" font-weight="700">1</text>
+<text x="853" y="441" fill="#254a64" font-family="Microsoft YaHei, sans-serif" font-size="20" font-weight="700">0..*</text>
+<path d="M1410 361V453" fill="none" stroke="#486980" stroke-width="3"/>
+<text x="1422" y="385" fill="#254a64" font-family="Microsoft YaHei, sans-serif" font-size="20" font-weight="700">1</text>
+<text x="1422" y="441" fill="#254a64" font-family="Microsoft YaHei, sans-serif" font-size="20" font-weight="700">0..*</text>
+<path d="M270 661V753" fill="none" stroke="#486980" stroke-width="3"/>
+<text x="282" y="684" fill="#254a64" font-family="Microsoft YaHei, sans-serif" font-size="20" font-weight="700">1</text>
+<text x="282" y="741" fill="#254a64" font-family="Microsoft YaHei, sans-serif" font-size="20" font-weight="700">0..*</text>
+<path d="M630 557H556V855H480" fill="none" stroke="#486980" stroke-width="3"/>
+<text x="605" y="544" fill="#254a64" font-family="Microsoft YaHei, sans-serif" font-size="20" font-weight="700">1</text>
+<text x="490" y="842" fill="#254a64" font-family="Microsoft YaHei, sans-serif" font-size="20" font-weight="700">0..*</text>
+<path d="M840 661V753" fill="none" stroke="#486980" stroke-width="3"/>
+<text x="853" y="684" fill="#254a64" font-family="Microsoft YaHei, sans-serif" font-size="20" font-weight="700">1</text>
+<text x="853" y="741" fill="#254a64" font-family="Microsoft YaHei, sans-serif" font-size="20" font-weight="700">0..*</text>
+<path d="M1050 557H1125V787H1200" fill="none" stroke="#486980" stroke-width="3"/>
+<text x="1060" y="544" fill="#254a64" font-family="Microsoft YaHei, sans-serif" font-size="20" font-weight="700">1</text>
+<text x="1147" y="774" fill="#254a64" font-family="Microsoft YaHei, sans-serif" font-size="20" font-weight="700">0..*</text>
+<path d="M1050 904H1200" fill="none" stroke="#486980" stroke-width="3"/>
+<text x="1057" y="891" fill="#254a64" font-family="Microsoft YaHei, sans-serif" font-size="20" font-weight="700">0..1</text>
+<text x="1146" y="891" fill="#254a64" font-family="Microsoft YaHei, sans-serif" font-size="20" font-weight="700">0..*</text>
+<text x="60" y="1020" fill="#163450" font-family="Microsoft YaHei, sans-serif" font-size="23" font-weight="600">周报和任务通过 report_tasks 多对多关联。交付序号在同一任务内唯一，附件可先暂存、后关联交付。</text>
+<text x="60" y="1067" fill="#486980" font-family="Microsoft YaHei, sans-serif" font-size="21" font-weight="400">图中仅列关键字段。用户外键未展开；任务附件关联交付时还需匹配任务和上传人。完整约束见 sql/schema.sql。</text>
+</svg>

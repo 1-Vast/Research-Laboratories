@@ -2,7 +2,7 @@
 
 ## 期末答辩与验收
 
-**[课程项目书](docs/项目书.md)　·　[团队分工与学号](#2-团队与分工表)　·　[郑淼个人简历](docs/郑淼-个人简历.md)　·　[郑如意个人简历](docs/郑如意-个人简历.md)　·　[任务书逐项核对](docs/任务书与附加分核对.md)**
+**[课程项目书](docs/项目书.md)　·　[数据库 ER 图](#6-数据库设计)　·　[团队分工与学号](#2-团队与分工表)　·　[郑淼个人简历](docs/郑淼-个人简历.md)　·　[郑如意个人简历](docs/郑如意-个人简历.md)　·　[任务书逐项核对](docs/任务书与附加分核对.md)**
 
 LabFlow 支持实验室从项目立项、任务分派到周报审核和设备预约的日常协作。以下入口按现场验收顺序排列。
 
@@ -194,6 +194,12 @@ sequenceDiagram
 | 领域级 | `User.disable/changePassword` 递增 `auth_version`；`Role.ensureDeletable` | 不变量由聚合维护 |
 
 ## 6. 数据库设计
+
+[核心图 SVG](docs/assets/er/core.svg) · [全库图 PNG](docs/assets/er/schema.png) · [全库图 SVG](docs/assets/er/schema.svg) · [Mermaid 源码](docs/assets/er/schema.mmd) · [两页图解 PDF](docs/assets/er/guide.pdf)
+
+![LabFlow 项目、任务、交付、周报与成果关系](docs/assets/er/core.png)
+
+核心图展示 9 张业务表。全库图按 [建表脚本](sql/schema.sql) 标出 24 张表和 40 条外键约束。任务附件关联交付时，交付编号、任务编号和上传人必须同时匹配。
 
 - ER 图（Mermaid）与完整表字典：[`docs/design/02-数据库设计.md`](docs/design/02-数据库设计.md)
 - 迁移脚本：`V1__schema.sql`（身份与授权 10 张表）、`V2__seed_data.sql`（种子数据）、`V3__research_core.sql`（科研业务 7 张表）、`V4__resource_booking.sql`（资源与预约 2 张表 + 权限补齐）、`V5__task_pi_review_and_project_member_types.sql`（任务审批和成员标记校正）、`V7__research_artifacts.sql`（成果与附件）、`V8__task_submission_attachments.sql`（任务交付附件）、`V9__short_demo_usernames.sql`（演示账号更名），Flyway 按版本号顺序执行
